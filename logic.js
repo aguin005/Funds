@@ -8,10 +8,81 @@ export const TYPES = {
   housing: { label: 'Housing', short: 'Housing', debt: false },
   bill: { label: 'Bill', short: 'Bill', debt: false },
   subscription: { label: 'Subscription', short: 'Sub', debt: false },
+  roth: { label: 'Roth IRA', short: 'Roth IRA', debt: false },
   other: { label: 'Other', short: 'Other', debt: false },
 };
 
 export const HAS_BALANCE = ['credit', 'loan'];
+
+/* ---------- Roth IRA ---------- */
+
+// IRS yearly IRA contribution limit and age 50+ catch-up, by tax year.
+// Add each new year when the IRS announces it (usually in November).
+export const IRA_LIMITS = {
+  2024: [7000, 1000],
+  2025: [7000, 1000],
+  2026: [7500, 1100],
+  2027: [7500, 1100],
+};
+
+function iraLimits(year) {
+  const years = Object.keys(IRA_LIMITS).map(Number);
+  const y = Math.min(Math.max(year, Math.min(...years)), Math.max(...years));
+  return IRA_LIMITS[IRA_LIMITS[year] ? year : y];
+}
+
+// Yearly limit for one person. `override` replaces the base limit when set.
+export function rothLimit(year, catchUp = false, override = null) {
+  const [base, extra] = iraLimits(Number(year));
+  return (override > 0 ? override : base) + (catchUp ? extra : 0);
+}
+
+const yearMonths = (year) => Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+
+// Planned contributions for a calendar year: scheduled months plus other contributions entered for that year.
+export function rothYear(e, year, override = null) {
+  const active = yearMonths(year).filter((m) => isActive(e, m)).length;
+  const extra = Number(e.extra?.[year]) || 0;
+  return {
+    total: round2(active * e.payment + extra),
+    months: active,
+    limit: rothLimit(year, e.catchUp, override),
+  };
+}
+
+// Monthly amount needed from month m through December to reach the limit.
+export function rothToMax(e, m, override = null) {
+  const year = Number(m.slice(0, 4));
+  const months = yearMonths(year);
+  const idx = months.indexOf(m);
+  const before = months.slice(0, idx).filter((k) => isActive(e, k)).length * e.payment
+    + (Number(e.extra?.[year]) || 0);
+  const limit = rothLimit(year, e.catchUp, override);
+  const monthsLeft = 12 - idx;
+  return { perMonth: Math.max(0, (limit - before) / monthsLeft), monthsLeft, limit };
+}
+
+/* ---------- sorting ---------- */
+
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+const byDue = (a, b) => (a.dueDay || 99) - (b.dueDay || 99) || b.payment - a.payment || byName(a, b);
+
+export const SORTS = {
+  due: { label: 'Due date', cmp: byDue },
+  'amount-desc': { label: 'Highest amount', cmp: (a, b) => b.payment - a.payment || byName(a, b) },
+  'amount-asc': { label: 'Lowest amount', cmp: (a, b) => a.payment - b.payment || byName(a, b) },
+  name: { label: 'Name, A to Z', cmp: byName },
+  type: {
+    label: 'Type',
+    cmp: (a, b) => Object.keys(TYPES).indexOf(a.type) - Object.keys(TYPES).indexOf(b.type) || byDue(a, b),
+  },
+};
+
+export function sortExpenses(list, key = 'due', paidMap = {}, paidLast = true) {
+  const cmp = (SORTS[key] || SORTS.due).cmp;
+  const rank = (e) => (paidLast && paidMap[e.id] ? 1 : 0);
+  return [...list].sort((a, b) => rank(a) - rank(b) || cmp(a, b));
+}
 
 /* ---------- months ---------- */
 
@@ -198,7 +269,7 @@ export function buildRecommendations(state, m, today = new Date()) {
   // Overall fit against the budget.
   if (B > 0 && T > B) {
     const flexible = s.items
-      .filter((e) => ['subscription', 'other'].includes(e.type))
+      .filter((e) => ['subscription', 'roth', 'other'].includes(e.type))
       .sort((a, b) => b.payment - a.payment)
       .slice(0, 3);
     let body = `Your expenses total ${fmt(T)} against a ${fmt(B)} budget.`;
@@ -296,7 +367,8 @@ export function buildRecommendations(state, m, today = new Date()) {
   if (m === current) {
     const day = today.getDate();
     const dim = daysInMonth(m);
-    const unpaid = s.items.filter((e) => !s.paidMap[e.id] && e.dueDay);
+    // Roth contributions are optional, so they are never flagged as due or overdue.
+    const unpaid = s.items.filter((e) => !s.paidMap[e.id] && e.dueDay && e.type !== 'roth');
     const dueOn = (e) => Math.min(e.dueDay, dim);
     const overdue = unpaid.filter((e) => dueOn(e) < day);
     const soon = unpaid.filter((e) => dueOn(e) >= day && dueOn(e) - day <= 7).sort((a, b) => dueOn(a) - dueOn(b));
@@ -319,6 +391,39 @@ export function buildRecommendations(state, m, today = new Date()) {
   const subTotal = sum(subs);
   if (subs.length >= 3 || (B > 0 && subs.length && subTotal >= B * 0.05)) {
     add('tip', `Review your ${subs.length} subscription${subs.length === 1 ? '' : 's'}`, `They add up to ${fmt(subTotal)} a month, or ${fmt(subTotal * 12)} a year. Cancel anything you have not used in the last month.`);
+  }
+
+  // Roth IRA contributions.
+  const roths = s.items.filter((e) => e.type === 'roth');
+  const year = Number(m.slice(0, 4));
+  const override = state.settings.rothLimit;
+  for (const e of roths) {
+    const y = rothYear(e, year, override);
+    const t = rothToMax(e, m, override);
+    if (y.total > y.limit + 0.5) {
+      const lower = Math.floor(t.perMonth);
+      add('alert', `${e.name} is set to go over the ${year} limit`, `Planned contributions add up to ${fmt(y.total)}, above the ${fmt(y.limit)} IRS limit. ${lower > 0 ? `Lower it to ${fmt(lower)} a month for the rest of the year.` : 'Stop contributing for the rest of the year.'} Money over the limit is taxed 6% each year until you take it out.`);
+    } else if (y.total >= y.limit - 0.5) {
+      add('good', `${e.name} is on track to max out for ${year}`, `Your planned contributions reach the full ${fmt(y.limit)} limit.`);
+    } else if (R > 0) {
+      const need = Math.ceil(t.perMonth);
+      const more = need - e.payment;
+      let body = `You are on pace for ${fmt(y.total)} of the ${fmt(y.limit)} limit. Contributing ${fmt(need)} a month for the last ${t.monthsLeft} month${t.monthsLeft === 1 ? '' : 's'} of the year would max it out`;
+      body += more > 0 ? `, ${fmt(more)} more than now.` : '.';
+      if (more > R) body += ` That is more than the ${fmt(R)} you have left, so raise it only as your budget allows.`;
+      add('tip', `Max out ${e.name} for ${year}`, body);
+    }
+  }
+  if (roths.length) {
+    const costly = balanced.filter((e) => (e.apr || 0) >= 10).sort((a, b) => b.apr - a.apr)[0];
+    if (costly) {
+      add('tip', 'Weigh high-interest debt against your Roth IRA', `${costly.name} charges ${costly.apr}% APR, well above the roughly 7 to 10% stocks have averaged over the long run. Paying it down first usually gives the better return. Keep in mind that unused Roth IRA room does not carry over to the next year.`);
+    }
+    const mon = Number(m.slice(5));
+    const beforeDeadline = mon < 4 || (mon === 4 && (m !== current || today.getDate() <= 15));
+    if (beforeDeadline) {
+      add('tip', `There is still time for ${year - 1}`, `You can make ${year - 1} Roth IRA contributions until the tax deadline, usually April 15, ${year}. Tell your broker which year each contribution is for.`);
+    }
   }
 
   // Missing details that unlock better tips.

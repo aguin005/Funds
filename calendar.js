@@ -134,8 +134,10 @@ export function buildICS(expenses, { from, reminder = '1d', fmt, now = new Date(
   for (const e of expenses) {
     const plan = calendarPlan(e, from);
     if (!plan) continue;
-    const summary = `${e.name} due: ${fmt(e.payment)}`;
+    const isRoth = e.type === 'roth';
+    const summary = isRoth ? `${e.name}: contribute ${fmt(e.payment)}` : `${e.name} due: ${fmt(e.payment)}`;
     const kind = TYPES[e.type]?.label || 'Expense';
+    const what = isRoth ? 'contribution' : 'payment';
 
     if (plan.kind === 'monthly') {
       const rule = ['FREQ=MONTHLY', ...byMonthDay(e.dueDay)];
@@ -147,7 +149,7 @@ export function buildICS(expenses, { from, reminder = '1d', fmt, now = new Date(
         rrule: rule.join(';'),
         exdates: plan.exclude.map((k) => dueDate(k, e.dueDay)),
         summary,
-        description: `${kind} payment of ${fmt(e.payment)}, due on the ${ordinal(e.dueDay)} each month. Added from Funds.`,
+        description: `${kind} ${what} of ${fmt(e.payment)}, ${isRoth ? 'on' : 'due on'} the ${ordinal(e.dueDay)} each month. Added from Funds.`,
         trigger,
       });
     } else {
@@ -155,7 +157,7 @@ export function buildICS(expenses, { from, reminder = '1d', fmt, now = new Date(
         const after = plan.months.length - i - 1;
         const description = e.type === 'bnpl'
           ? `Pay later payment of ${fmt(e.payment)}. ${after ? `${after} more after this one.` : 'Last payment.'} Added from Funds.`
-          : `One time payment of ${fmt(e.payment)}. Added from Funds.`;
+          : `One time ${what} of ${fmt(e.payment)}. Added from Funds.`;
         pushEvent(lines, {
           uid: `${e.id}-${k}@funds`,
           stamp,
