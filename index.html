@@ -77,9 +77,14 @@
       <section aria-labelledby="expTitle">
         <div class="section-head">
           <h2 class="section-title" id="expTitle">Expenses</h2>
-          <button class="btn small" id="addInline" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Add
-          </button>
+          <div class="head-actions">
+            <button class="btn small" id="calendarBtn" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg> Calendar
+            </button>
+            <button class="btn small" id="addInline" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Add
+            </button>
+          </div>
         </div>
         <ul class="list" id="list"></ul>
         <div class="empty card" id="empty" hidden>
@@ -184,8 +189,16 @@
         <input name="limit" inputmode="decimal" autocomplete="off" placeholder="Optional, for utilization tips">
       </label>
 
+      <div class="toggle-block" data-show="bnpl">
+        <label class="check-row">
+          <input type="checkbox" name="includeMonth" checked>
+          <span id="includeLabel">Count it this month</span>
+        </label>
+        <p class="muted small" id="includeHint"></p>
+      </div>
+
       <label class="field" data-show="bnpl">
-        <span class="label">Payments left, including this month</span>
+        <span class="label" id="paymentsLeftLabel">Payments left, including this month</span>
         <input name="paymentsLeft" type="number" inputmode="numeric" min="1" max="120" placeholder="4">
       </label>
 
@@ -223,6 +236,46 @@
         <span class="spacer"></span>
         <button class="btn" type="button" data-close>Cancel</button>
         <button class="btn primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="calendarDialog" aria-labelledby="calendarTitle">
+    <form id="calendarForm" novalidate>
+      <div class="sheet-head">
+        <h2 id="calendarTitle">Calendar reminders</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <p class="muted small">Creates a calendar file with an event on each due date, starting in <span id="calFrom"></span>. Open it on your phone to add the events.</p>
+
+      <label class="field">
+        <span class="label">Reminder</span>
+        <select name="reminder" id="calReminder"></select>
+      </label>
+
+      <fieldset class="field">
+        <legend class="label">Payments to include</legend>
+        <ul class="cal-list" id="calList"></ul>
+      </fieldset>
+
+      <details class="cal-help">
+        <summary>How to add it to your calendar</summary>
+        <ul>
+          <li><strong>iPhone:</strong> tap Download, open the file, then tap Add All.</li>
+          <li><strong>Android:</strong> tap Download and open the file with your calendar app. If Google Calendar will not open it, import it on a computer at calendar.google.com under Settings, then Import and export.</li>
+          <li><strong>Computer:</strong> open the file with Apple Calendar or Outlook, or import it into Google Calendar.</li>
+          <li>Google Calendar uses its own default notifications instead of the reminder picked here.</li>
+          <li>If you change a due date later, delete the old events and add a new file.</li>
+        </ul>
+      </details>
+
+      <p class="form-error" id="calError" role="alert"></p>
+      <div class="sheet-actions">
+        <span class="spacer"></span>
+        <button class="btn" type="button" id="calShare" hidden>Share</button>
+        <button class="btn primary" type="submit">Download</button>
       </div>
     </form>
   </dialog>

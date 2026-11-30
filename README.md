@@ -8,6 +8,7 @@ A minimal monthly budget app for credit cards, pay later plans (Affirm, Klarna, 
 - **Expenses by type:** credit card, pay later, loan, housing, bill, subscription, other.
   - Credit cards and loans track balance, APR and credit limit, and show a payoff estimate.
   - Pay later plans count down the payments left and drop off automatically when finished.
+  - Choose whether a pay later plan counts in a given month. Turn it off when the first payment is next month, or to skip a month; the remaining payments move back one month.
   - Bills and subscriptions can repeat monthly or be one time.
 - **Mark paid** for each month, with "still due" totals and past due flags.
 - **Recommendations** that update as you go:
@@ -20,6 +21,10 @@ A minimal monthly budget app for credit cards, pay later plans (Affirm, Klarna, 
   - Payments due in the next 7 days or overdue
   - Subscription totals per month and per year
   - Savings suggestions when you have room
+- **Calendar reminders:** tap Calendar to download an `.ics` file with an event on every due date and a reminder (on the day, 1 day, 3 days or 1 week before). Card, loan and bill events repeat monthly; pay later plans get one event per remaining payment.
+  - iPhone: tap Download, open the file, then tap Add All.
+  - Android: open the file with your calendar app, or import it at calendar.google.com (Settings, Import and export).
+  - Google Calendar uses its own default notifications instead of the reminder in the file.
 - **Breakdown** of spending by type.
 - **Backup:** export and import a JSON file. Erase all data.
 - **Installable** as a home screen app (PWA) with offline support.
@@ -57,6 +62,7 @@ Everything is saved in this browser only. Nothing is sent to a server.
 | `styles.css` | Black and lime theme, responsive layout |
 | `app.js` | UI, localStorage, import and export |
 | `logic.js` | Month math, payoff math and the recommendation rules |
+| `calendar.js` | Builds the `.ics` calendar file for due date reminders |
 | `sw.js` | Offline caching |
 | `manifest.webmanifest`, `icons/` | Home screen install |
 

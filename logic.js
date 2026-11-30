@@ -53,19 +53,45 @@ export function ordinal(n) {
 
 /* ---------- expenses ---------- */
 
-export function isActive(e, m) {
+// A skipped month still lists the expense but leaves it out of that month's totals.
+// For pay later plans a skipped month does not use up a payment, so the plan runs a month longer.
+export const isSkipped = (e, m) => Array.isArray(e.skip) && e.skip.includes(m);
+
+// Pay later payments counted in the months before m.
+export function paymentsBefore(e, m) {
+  const skips = (e.skip || []).filter((k) => monthDiff(e.start, k) >= 0 && monthDiff(k, m) > 0).length;
+  return Math.max(0, monthDiff(e.start, m)) - skips;
+}
+
+// Whether the expense shows up in month m at all (counted or skipped).
+export function isScheduled(e, m) {
   const since = monthDiff(e.start, m);
   if (since < 0) return false;
   if (e.end && monthDiff(e.end, m) > 0) return false;
-  if (e.type === 'bnpl') return since < (e.paymentsLeft || 1);
+  if (e.type === 'bnpl') return paymentsBefore(e, m) < (e.paymentsLeft || 1);
   if (!e.recurring) return since === 0;
   return true;
 }
 
-// Payments left on a pay later plan in month m, counting that month's payment.
-export const bnplRemaining = (e, m) => (e.paymentsLeft || 1) - monthDiff(e.start, m);
+// Whether the expense counts toward month m's totals.
+export const isActive = (e, m) => isScheduled(e, m) && !isSkipped(e, m);
 
-export const bnplEndMonth = (e) => addMonths(e.start, (e.paymentsLeft || 1) - 1);
+// Payments left on a pay later plan as of month m, counting m's payment unless m is skipped.
+export const bnplRemaining = (e, m) => (e.paymentsLeft || 1) - paymentsBefore(e, m);
+
+// Month of the final pay later payment.
+export function bnplEndMonth(e) {
+  let left = e.paymentsLeft || 1;
+  let k = e.start;
+  for (let guard = 0; guard < 600; guard += 1) {
+    if (!isSkipped(e, k)) {
+      left -= 1;
+      if (left <= 0) return k;
+    }
+    k = addMonths(k, 1);
+  }
+  return k;
+}
 
 // Budget for a month. Months without their own budget use the most recent earlier one.
 export function getBudget(budgets, m) {
@@ -83,12 +109,14 @@ const round2 = (n) => Math.round(n * 100) / 100;
 export function monthSummary(state, m) {
   const budget = getBudget(state.budgets, m);
   const items = state.expenses.filter((e) => isActive(e, m));
+  const skipped = state.expenses.filter((e) => isScheduled(e, m) && isSkipped(e, m));
   const paidMap = state.paid[m] || {};
   const total = round2(sum(items));
   const paid = round2(sum(items.filter((e) => paidMap[e.id])));
   return {
     budget,
     items,
+    skipped,
     paidMap,
     total,
     paid,
@@ -306,6 +334,10 @@ export function buildRecommendations(state, m, today = new Date()) {
 
   if (s.items.length && s.items.every((e) => s.paidMap[e.id])) {
     add('good', 'Everything is paid', `All ${s.items.length} expenses for ${monthLabel(m)} are marked paid.`);
+  }
+
+  if (m === current && !state.settings.calendarExport && s.items.filter((e) => e.dueDay).length >= 2) {
+    add('tip', 'Get due date reminders', 'Tap Calendar next to Expenses to add your due dates to your phone\'s calendar, with a reminder before each payment.');
   }
 
   const last = state.settings.lastExport;
