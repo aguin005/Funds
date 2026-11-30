@@ -1,8 +1,9 @@
 import {
   TYPES, HAS_BALANCE, monthKey, addMonths, monthDiff, monthLabel, ordinal,
-  bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
+  isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
   moneyFormatter, buildRecommendations,
 } from './logic.js';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js';
 
 const STORAGE_KEY = 'funds:v1';
 
@@ -13,7 +14,9 @@ const blank = () => ({
   budgets: {},
   expenses: [],
   paid: {},
-  settings: { strategy: 'avalanche', currency: 'USD', lastExport: null },
+  settings: {
+    strategy: 'avalanche', currency: 'USD', lastExport: null, reminder: '1d', calendarExport: null,
+  },
 });
 
 function normalize(d) {
@@ -81,7 +84,21 @@ const ICONS = {
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v6M12 17h.01"/></svg>',
   tip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v6M12 7h.01"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>',
 };
+
+function downloadFile(file) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+const canShareFile = (file) => matchMedia('(pointer: coarse)').matches
+  && !!navigator.canShare && navigator.canShare({ files: [file] });
 const REC_ICON = { alert: ICONS.alert, warn: ICONS.alert, tip: ICONS.tip, good: ICONS.check };
 
 /* ---------- rendering ---------- */
@@ -135,9 +152,18 @@ function renderRecs() {
     </li>`).join('');
 }
 
-function metaFor(e, paid) {
+function metaFor(e, paid, skipped = false) {
   const bits = [`<span class="tag">${esc(TYPES[e.type].short)}</span>`];
   if (e.dueDay) bits.push(`<span>Due ${ordinal(e.dueDay)}</span>`);
+
+  if (skipped) {
+    bits.push('<span>Not counted this month</span>');
+    if (e.type === 'bnpl') {
+      const left = bnplRemaining(e, view);
+      bits.push(`<span>${left} payment${left === 1 ? '' : 's'} from ${esc(monthLabel(addMonths(view, 1), true))}</span>`);
+    }
+    return bits.join('');
+  }
 
   if (e.type === 'bnpl') {
     const left = bnplRemaining(e, view);
@@ -170,8 +196,10 @@ function renderList(s) {
   const unpaid = s.items.filter((e) => !s.paidMap[e.id]).sort(dueSort);
   const paid = s.items.filter((e) => s.paidMap[e.id]).sort(dueSort);
 
-  $('#empty').hidden = s.items.length > 0;
-  $('#list').innerHTML = [...unpaid, ...paid].map((e) => {
+  const skipped = [...s.skipped].sort(dueSort);
+
+  $('#empty').hidden = s.items.length + skipped.length > 0;
+  const counted = [...unpaid, ...paid].map((e) => {
     const isPaid = !!s.paidMap[e.id];
     return `
       <li class="item ${isPaid ? 'is-paid' : ''}" data-id="${esc(e.id)}">
@@ -183,7 +211,18 @@ function renderList(s) {
           <span class="item-meta">${metaFor(e, isPaid)}</span>
         </button>
       </li>`;
-  }).join('');
+  });
+  const notCounted = skipped.map((e) => `
+      <li class="item is-skipped" data-id="${esc(e.id)}">
+        <button class="check include" type="button" data-action="include" aria-label="Count ${esc(e.name)} in ${esc(monthLabel(view))}">
+          <span>${ICONS.plus}</span>
+        </button>
+        <button class="item-main" type="button" data-action="edit" aria-label="Edit ${esc(e.name)}">
+          <span class="item-top"><span class="item-name">${esc(e.name)}</span><span class="item-amt">${fmt(e.payment)}</span></span>
+          <span class="item-meta">${metaFor(e, false, true)}</span>
+        </button>
+      </li>`);
+  $('#list').innerHTML = [...counted, ...notCounted].join('');
 }
 
 function renderBreakdown(s) {
@@ -231,6 +270,14 @@ function syncTypeFields() {
     el.hidden = !el.dataset.show.split(' ').includes(type);
   });
   $('#paymentLabel').textContent = type === 'credit' ? 'Monthly payment (min or planned)' : 'Monthly payment';
+  syncIncludeFields();
+}
+
+function syncIncludeFields() {
+  const include = expenseForm.elements.includeMonth.checked;
+  $('#paymentsLeftLabel').textContent = include
+    ? 'Payments left, including this month'
+    : `Payments left, starting ${monthLabel(addMonths(view, 1))}`;
 }
 
 function openExpense(id = null) {
@@ -252,6 +299,11 @@ function openExpense(id = null) {
   f.limit.value = e?.limit ?? '';
   f.paymentsLeft.value = e && e.type === 'bnpl' ? bnplRemaining(e, view) : '';
   f.recurring.checked = e ? !!e.recurring : true;
+  f.includeMonth.checked = !(e && isSkipped(e, view));
+  $('#includeLabel').textContent = `Count it in ${monthLabel(view)}`;
+  $('#includeHint').textContent = e && e.type === 'bnpl' && monthDiff(e.start, view) > 0
+    ? 'Turn off to skip this month. The remaining payments move back one month.'
+    : 'Turn off if the first payment is due next month.';
   syncTypeFields();
   expenseDialog.showModal();
   if (!e && matchMedia('(pointer: fine)').matches) f.name.focus();
@@ -269,6 +321,7 @@ function fail(input, msg) {
 
 expenseForm.addEventListener('change', (ev) => {
   if (ev.target.name === 'type') syncTypeFields();
+  if (ev.target.name === 'includeMonth') syncIncludeFields();
 });
 
 expenseForm.addEventListener('submit', (ev) => {
@@ -313,13 +366,24 @@ expenseForm.addEventListener('submit', (ev) => {
   }
 
   if (type === 'bnpl') {
+    const include = f.includeMonth.checked;
     const left = parseInt(f.paymentsLeft.value, 10);
-    if (!(left >= 1 && left <= 120)) return fail(f.paymentsLeft, 'Enter how many payments are left, including this month.');
+    if (!(left >= 1 && left <= 120)) {
+      return fail(f.paymentsLeft, include
+        ? 'Enter how many payments are left, including this month.'
+        : 'Enter how many payments are left, starting next month.');
+    }
+    const skip = new Set(type === existing?.type ? e.skip || [] : []);
+    if (include) skip.delete(view);
+    else skip.add(view);
+    e.skip = [...skip].sort();
     // Store the count relative to the plan's start month so earlier months keep their history.
-    e.paymentsLeft = left + Math.max(0, monthDiff(e.start, view));
+    e.paymentsLeft = left + paymentsBefore(e, view);
     e.recurring = true;
+    if (!include && state.paid[view]) delete state.paid[view][e.id];
   } else {
     e.paymentsLeft = null;
+    delete e.skip;
     e.recurring = HAS_BALANCE.includes(type) ? true : f.recurring.checked;
   }
 
@@ -406,9 +470,106 @@ $('#setupForm').addEventListener('submit', (ev) => {
   toast('Budget saved. Now add your expenses.');
 });
 
+/* ---------- calendar dialog ---------- */
+
+const calendarDialog = $('#calendarDialog');
+const calendarForm = $('#calendarForm');
+
+$('#calReminder').innerHTML = Object.entries(REMINDERS)
+  .map(([key, r]) => `<option value="${key}">${esc(r.label)}</option>`).join('');
+
+// Events start in the month being viewed, but never in a past month.
+const calendarFrom = () => (monthDiff(monthKey(), view) > 0 ? view : monthKey());
+
+function calendarMeta(e, plan) {
+  if (!plan) return 'Add a due day to include it';
+  if (plan.kind === 'monthly') return `${ordinal(e.dueDay)} of each month`;
+  if (e.type === 'bnpl') {
+    const n = plan.months.length;
+    return `${n} payment${n === 1 ? '' : 's'} on the ${ordinal(e.dueDay)}, last in ${monthLabel(plan.months[n - 1], true)}`;
+  }
+  return `One time, ${monthLabel(plan.months[0], true)} ${ordinal(e.dueDay)}`;
+}
+
+function openCalendar() {
+  const from = calendarFrom();
+  $('#calFrom').textContent = monthLabel(from);
+  $('#calReminder').value = REMINDERS[state.settings.reminder] ? state.settings.reminder : '1d';
+  $('#calError').textContent = '';
+
+  const rows = state.expenses
+    .map((e) => ({ e, plan: calendarPlan(e, from) }))
+    // Keep expenses that are missing a due day too, so the user knows why they are left out.
+    .filter(({ e, plan }) => plan || (!e.dueDay && calendarPlan({ ...e, dueDay: 1 }, from)))
+    .sort((a, b) => (a.e.dueDay || 99) - (b.e.dueDay || 99) || a.e.name.localeCompare(b.e.name));
+
+  $('#calList').innerHTML = rows.length
+    ? rows.map(({ e, plan }) => `
+      <li>
+        <label class="cal-item ${plan ? '' : 'is-disabled'}">
+          <input type="checkbox" value="${esc(e.id)}" ${plan ? 'checked' : 'disabled'}>
+          <span class="cal-text"><span class="cal-name">${esc(e.name)}</span><span class="cal-meta">${esc(calendarMeta(e, plan))}</span></span>
+          <span class="cal-amt">${fmt(e.payment)}</span>
+        </label>
+      </li>`).join('')
+    : '<li class="empty-row muted small">No upcoming payments yet. Add expenses with a due day first.</li>';
+
+  $('#calShare').hidden = !canShareFile(new File([''], 'test.ics', { type: 'text/calendar' }));
+  calendarDialog.showModal();
+}
+
+function makeCalendarFile() {
+  $('#calError').textContent = '';
+  const ids = [...$('#calList').querySelectorAll('input:checked')].map((i) => i.value);
+  if (!ids.length) {
+    $('#calError').textContent = 'Choose at least one payment.';
+    return null;
+  }
+  const reminder = $('#calReminder').value;
+  const chosen = state.expenses.filter((e) => ids.includes(e.id));
+  const { ics, count } = buildICS(chosen, { from: calendarFrom(), reminder, fmt });
+  if (!count) {
+    $('#calError').textContent = 'None of those payments have upcoming due dates.';
+    return null;
+  }
+  state.settings.reminder = reminder;
+  return { file: new File([ics], 'funds-due-dates.ics', { type: 'text/calendar' }), count };
+}
+
+function finishCalendar(count, msg) {
+  state.settings.calendarExport = new Date().toISOString();
+  save();
+  closeDialog(calendarDialog);
+  render();
+  toast(msg || `Calendar file ready with ${count} payment${count === 1 ? '' : 's'}. Open it to add them.`);
+}
+
+calendarForm.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const out = makeCalendarFile();
+  if (!out) return;
+  downloadFile(out.file);
+  finishCalendar(out.count);
+});
+
+$('#calShare').addEventListener('click', async () => {
+  const out = makeCalendarFile();
+  if (!out) return;
+  try {
+    await navigator.share({ files: [out.file], title: 'Funds due dates' });
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    $('#calError').textContent = 'Sharing did not work on this device. Try Download instead.';
+    return;
+  }
+  finishCalendar(out.count, 'Calendar file shared');
+});
+
+$('#calendarBtn').addEventListener('click', openCalendar);
+
 /* ---------- shared dialog behavior ---------- */
 
-for (const d of [expenseDialog, budgetDialog]) {
+for (const d of [expenseDialog, budgetDialog, calendarDialog]) {
   d.addEventListener('click', (ev) => {
     if (ev.target === d || ev.target.closest('[data-close]')) closeDialog(d);
   });
@@ -421,6 +582,15 @@ $('#list').addEventListener('click', (ev) => {
   if (!btn) return;
   const id = btn.closest('.item').dataset.id;
   if (btn.dataset.action === 'edit') return openExpense(id);
+  if (btn.dataset.action === 'include') {
+    const e = state.expenses.find((x) => x.id === id);
+    if (!e) return;
+    e.skip = (e.skip || []).filter((k) => k !== view);
+    save();
+    render();
+    toast(`${e.name} counted in ${monthLabel(view)}`);
+    return;
+  }
   const map = (state.paid[view] ||= {});
   if (map[id]) delete map[id];
   else map[id] = true;
@@ -451,18 +621,11 @@ $('#exportBtn').addEventListener('click', async () => {
   const name = `funds-backup-${new Date().toISOString().slice(0, 10)}.json`;
   const json = JSON.stringify(state, null, 2);
   const file = new File([json], name, { type: 'application/json' });
-  const coarse = matchMedia('(pointer: coarse)').matches;
   try {
-    if (coarse && navigator.canShare && navigator.canShare({ files: [file] })) {
+    if (canShareFile(file)) {
       await navigator.share({ files: [file], title: 'Funds backup' });
     } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(file);
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      downloadFile(file);
     }
   } catch (err) {
     if (err && err.name === 'AbortError') return;
