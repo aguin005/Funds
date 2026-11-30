@@ -1,6 +1,6 @@
 // Offline support. Network first so updates show up right away,
 // with the cache as a fallback when there is no connection.
-const CACHE = 'funds-v2';
+const CACHE = 'funds-v3';
 const ASSETS = [
   './',
   './index.html',
