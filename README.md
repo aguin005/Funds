@@ -1,5 +1,5 @@
 # Funds
-
+https://aguin005.github.io/Funds/
 A minimal monthly budget app for credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, bills and subscriptions. Black and lime, mobile first, and it works offline. All data stays in your browser's localStorage.
 
 ## Features
