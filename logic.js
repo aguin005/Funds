@@ -196,6 +196,34 @@ export function monthSummary(state, m) {
   };
 }
 
+/* ---------- chart timelines ---------- */
+
+// Money left through month m, day by day. Each payment comes out on its due day;
+// expenses without a due day come out at the start of the month.
+export function monthTimeline(state, m) {
+  const s = monthSummary(state, m);
+  const dim = daysInMonth(m);
+  const byDay = Array.from({ length: dim + 1 }, () => []);
+  for (const e of s.items) byDay[e.dueDay ? Math.min(e.dueDay, dim) : 0].push(e);
+  const start = round2(s.budget.amount - sum(byDay[0]));
+  let left = start;
+  const points = [];
+  for (let d = 1; d <= dim; d += 1) {
+    left = round2(left - sum(byDay[d]));
+    points.push({ day: d, value: left, items: byDay[d] });
+  }
+  return { start, undated: byDay[0], points };
+}
+
+// Money left after expenses for n months starting at `from`.
+export function monthsTimeline(state, from, n) {
+  return Array.from({ length: n }, (_, i) => {
+    const m = addMonths(from, i);
+    const s = monthSummary(state, m);
+    return { month: m, value: s.remaining, total: s.total, budget: s.budget.amount };
+  });
+}
+
 /* ---------- payoff math ---------- */
 
 // Simulates monthly payments. Returns months to pay off and total interest.
