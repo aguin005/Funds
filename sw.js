@@ -1,14 +1,16 @@
-// Offline support. Network first so updates show up right away,
-// with the cache as a fallback when there is no connection.
-const CACHE = 'funds-v4';
+// Offline support. Every request checks with the server first (a quick "has it changed?"
+// check), so a phone never mixes old and new files after an update. Saved copies are
+// only used when there is no connection.
+const CACHE = 'funds-v5';
+const V = '5';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
-  './logic.js',
-  './calendar.js',
-  './chart.js',
+  `./styles.css?v=${V}`,
+  `./app.js?v=${V}`,
+  `./logic.js?v=${V}`,
+  `./calendar.js?v=${V}`,
+  `./chart.js?v=${V}`,
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -17,7 +19,8 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
+  // cache: 'reload' skips the browser's own cache so the saved copies are current.
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
@@ -32,8 +35,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  // A fresh request with cache: 'no-cache' makes the browser confirm with the server
+  // instead of reusing a copy from its own cache.
+  const fresh = new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' });
   event.respondWith(
-    fetch(req)
+    fetch(fresh)
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
@@ -41,7 +47,8 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req, { ignoreSearch: true })
+      .catch(() => caches.match(req)
+        .then((hit) => hit || caches.match(req, { ignoreSearch: true }))
         .then((hit) => hit || (req.mode === 'navigate' ? caches.match('./index.html') : undefined))
         .then((hit) => hit || new Response('Offline', { status: 503, statusText: 'Offline' }))),
   );

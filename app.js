@@ -3,9 +3,9 @@ import {
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
   moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
   daysInMonth, monthTimeline, monthsTimeline,
-} from './logic.js';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js';
-import { renderChart } from './chart.js';
+} from './logic.js?v=5';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=5';
+import { renderChart } from './chart.js?v=5';
 
 const STORAGE_KEY = 'funds:v1';
 
@@ -239,7 +239,7 @@ function render() {
 
   $('#setup').hidden = Object.keys(state.budgets).length > 0;
 
-  renderChartArea();
+  safely('chart', renderChartArea);
 
   $('#budgetValue').textContent = fmt(s.budget.amount);
   $('#budgetFrom').textContent = s.budget.from && s.budget.from !== view ? `Carried over from ${monthLabel(s.budget.from)}` : '';
@@ -247,10 +247,24 @@ function render() {
   $('#dueValue').textContent = fmt(s.due);
   $('#paidValue').textContent = `${fmt(s.paid)} paid so far`;
 
-  renderRecs();
-  renderList(s);
-  renderBreakdown(s);
-  renderSettings();
+  safely('recommendations', renderRecs);
+  safely('expenses', () => renderList(s));
+  safely('breakdown', () => renderBreakdown(s));
+  safely('settings', renderSettings);
+}
+
+// Draw each part of the page on its own, so one failure cannot blank everything.
+function safely(name, fn) {
+  try {
+    fn();
+  } catch (err) {
+    console.error(`Funds: could not show ${name}`, err);
+    const box = $('#bootError');
+    if (box && box.hidden) {
+      box.hidden = false;
+      $('#bootErrorDetail').textContent = `Could not show ${name}: ${err && err.message ? err.message : err}`;
+    }
+  }
 }
 
 function renderRecs() {
@@ -757,7 +771,7 @@ new ResizeObserver(() => {
   const w = $('#chart').clientWidth;
   if (series && w !== chartWidth) {
     chartWidth = w;
-    renderChart($('#chart'), series, chartHandlers);
+    safely('chart', () => renderChart($('#chart'), series, chartHandlers));
   }
 }).observe($('#chart'));
 
@@ -905,6 +919,7 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- boot ---------- */
 
 render();
+window.fundsReady = true;
 
 // Ask the browser not to evict our storage, and enable offline use.
 navigator.storage?.persist?.().catch(() => {});
