@@ -72,4 +72,10 @@ Everything is saved in this browser only. Nothing is sent to a server.
 
 When the IRS announces a new year's IRA limit (usually in November), add it to `IRA_LIMITS` in `logic.js`. Until then, later years use the most recent known limit, and you can set your own in Settings.
 
-After changing any file, bump `CACHE` in `sw.js` (for example `funds-v2`) so installed copies pick up the update.
+**Releasing an update:** raise the version number everywhere it appears, so phones never mix old and new files: `?v=5` in `index.html`, `app.js` and `calendar.js`, and `CACHE` and `V` in `sw.js`. For example, from 5 to 6:
+
+```bash
+sed -i 's/?v=5/?v=6/g' index.html app.js calendar.js && sed -i "s/funds-v5/funds-v6/; s/const V = '5'/const V = '6'/" sw.js
+```
+
+If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

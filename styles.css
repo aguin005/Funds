@@ -48,6 +48,23 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .small { font-size: 13px; }
 [hidden] { display: none !important; }
 
+/* ---------- start-up error ---------- */
+
+.boot-error {
+  display: grid;
+  gap: 10px;
+  max-width: 560px;
+  margin: 12px auto 0;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--red-soft);
+  color: var(--text);
+}
+.boot-error .small { color: var(--text-2); }
+.boot-error .small:empty { display: none; }
+@media (min-width: 600px) { .boot-error { margin-left: auto; margin-right: auto; } }
+@media (max-width: 599px) { .boot-error { margin-left: var(--gutter); margin-right: var(--gutter); } }
+
 /* ---------- header ---------- */
 
 .top {
