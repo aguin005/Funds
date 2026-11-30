@@ -2,8 +2,10 @@ import {
   TYPES, HAS_BALANCE, monthKey, addMonths, monthDiff, monthLabel, ordinal,
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
   moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
+  daysInMonth, monthTimeline, monthsTimeline,
 } from './logic.js';
 import { REMINDERS, calendarPlan, buildICS } from './calendar.js';
+import { renderChart } from './chart.js';
 
 const STORAGE_KEY = 'funds:v1';
 
@@ -23,6 +25,7 @@ const blank = () => ({
     sort: 'due',
     paidLast: true,
     rothLimit: null,
+    chartRange: '1M',
   },
 });
 
@@ -63,6 +66,14 @@ let editingId = null;
 
 const $ = (sel) => document.querySelector(sel);
 const fmt = (n) => moneyFormatter(state.settings.currency)(n);
+// Whole amounts for short labels, like $2,400.
+const fmtWhole = (n) => {
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency: state.settings.currency, maximumFractionDigits: 0 }).format(n);
+  } catch {
+    return fmt(n);
+  }
+};
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -110,9 +121,115 @@ const REC_ICON = { alert: ICONS.alert, warn: ICONS.alert, tip: ICONS.tip, good: 
 
 /* ---------- rendering ---------- */
 
-function render() {
+let recsExpanded = false;
+let series = null;
+
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function setHero(label, value, negative) {
+  $('#remainingLabel').textContent = label;
+  const big = $('#remaining');
+  big.textContent = value;
+  big.classList.toggle('is-negative', negative);
+}
+
+function setDelta(text, tone = '') {
+  const d = $('#delta');
+  d.textContent = text;
+  d.className = `delta ${tone}`;
+}
+
+// The hero when nobody is scrubbing the chart: this month's money left.
+function heroDefault() {
   const s = monthSummary(state, view);
   const B = s.budget.amount;
+  setHero(s.remaining < 0 ? 'Over budget by' : 'Left after expenses', fmt(Math.abs(s.remaining)), s.remaining < 0);
+  $('#scrubReadout').textContent = '';
+
+  if (series && series.mode === 'line') {
+    const first = series.points[0];
+    const last = series.points[series.points.length - 1];
+    const diff = Math.round((last.value - first.value) * 100) / 100;
+    if (Math.abs(diff) < 0.01) {
+      setDelta(`No change through ${monthLabel(last.month, true)}`);
+    } else {
+      setDelta(`${diff > 0 ? '▲' : '▼'} ${fmt(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} left by ${monthLabel(last.month, true)}`, diff > 0 ? 'up' : 'down');
+    }
+    return;
+  }
+  if (B > 0) {
+    setDelta(`${fmt(s.total)} committed · ${Math.round((s.total / B) * 100)}% of budget`, s.total > B ? 'down' : 'up');
+  } else {
+    setDelta(s.total ? `${fmt(s.total)} committed, set a budget` : 'Set a budget to get started');
+  }
+}
+
+function buildSeries() {
+  const range = state.settings.chartRange || '1M';
+  const lime = cssVar('--lime');
+  const red = cssVar('--red');
+  const zero = fmtWhole(0);
+
+  if (range === '1M') {
+    const t = monthTimeline(state, view);
+    const [y, mo] = view.split('-').map(Number);
+    const short = new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'short' });
+    const points = t.points.map((p) => ({ ...p, label: `${short} ${p.day}` }));
+    const end = points[points.length - 1].value;
+    return {
+      mode: 'step',
+      start: t.start,
+      points,
+      marker: view === monthKey() ? new Date().getDate() - 1 : null,
+      color: end < 0 ? red : lime,
+      zeroLabel: zero,
+      summary: `Money left through ${monthLabel(view)}, from ${fmt(t.start)} down to ${fmt(end)} as payments come due.`,
+    };
+  }
+
+  const n = { '3M': 3, '6M': 6, '1Y': 12 }[range] || 6;
+  const points = monthsTimeline(state, view, n).map((p) => ({ ...p, label: monthLabel(p.month, true) }));
+  return {
+    mode: 'line',
+    points,
+    marker: null,
+    color: points.some((p) => p.value < 0) ? red : lime,
+    zeroLabel: zero,
+    summary: `Money left after expenses for ${n} months from ${monthLabel(view)}: ${points.map((p) => `${p.label} ${fmt(p.value)}`).join(', ')}.`,
+  };
+}
+
+function onScrub(i) {
+  const p = series.points[i];
+  let label;
+  let detail;
+  if (series.mode === 'step') {
+    label = `Left on ${p.label}`;
+    const due = p.items;
+    detail = due.length
+      ? due.slice(0, 2).map((e) => `${e.name} −${fmt(e.payment)}`).join(', ') + (due.length > 2 ? ` and ${due.length - 2} more` : '')
+      : 'Nothing due this day';
+  } else {
+    label = `Left in ${monthLabel(p.month)}`;
+    detail = `${fmt(p.total)} in expenses, ${fmt(p.budget)} budget`;
+  }
+  setHero(label, fmt(p.value), p.value < 0);
+  setDelta(detail);
+  $('#scrubReadout').textContent = `${label}: ${fmt(p.value)}. ${detail}.`;
+}
+
+const chartHandlers = { onScrub, onEnd: heroDefault };
+
+function renderChartArea() {
+  series = buildSeries();
+  heroDefault();
+  renderChart($('#chart'), series, chartHandlers);
+  const range = state.settings.chartRange || '1M';
+  document.querySelectorAll('#ranges button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.range === range)));
+}
+
+function render() {
+  const s = monthSummary(state, view);
   const isCurrent = view === monthKey();
 
   const label = $('#monthLabel');
@@ -122,27 +239,13 @@ function render() {
 
   $('#setup').hidden = Object.keys(state.budgets).length > 0;
 
-  // Summary
-  const remaining = $('#remaining');
-  remaining.textContent = fmt(Math.abs(s.remaining));
-  remaining.classList.toggle('is-negative', s.remaining < 0);
-  $('#remainingLabel').textContent = s.remaining < 0 ? 'Over budget by' : 'Left after expenses';
+  renderChartArea();
 
-  const used = B > 0 ? s.total / B : s.total > 0 ? 1 : 0;
-  const bar = $('#bar');
-  bar.classList.toggle('is-over', B > 0 && s.total > B);
-  bar.setAttribute('aria-valuenow', String(Math.min(100, Math.round(used * 100))));
-  $('#barFill').style.width = `${Math.min(100, used * 100)}%`;
-  $('#barCaption').textContent = B > 0
-    ? `${Math.round(used * 100)}% of your budget is committed`
-    : 'Set a budget to see how much you have left';
-
-  $('#budgetValue').textContent = fmt(B);
-  $('#budgetFrom').textContent = s.budget.from && s.budget.from !== view ? `from ${monthLabel(s.budget.from, true)}` : '';
-  $('#totalValue').textContent = fmt(s.total);
-  $('#countValue').textContent = `${s.items.length} item${s.items.length === 1 ? '' : 's'}`;
+  $('#budgetValue').textContent = fmt(s.budget.amount);
+  $('#budgetFrom').textContent = s.budget.from && s.budget.from !== view ? `Carried over from ${monthLabel(s.budget.from)}` : '';
+  $('#countValue').textContent = s.items.length ? String(s.items.length) : '';
   $('#dueValue').textContent = fmt(s.due);
-  $('#paidValue').textContent = `${fmt(s.paid)} paid`;
+  $('#paidValue').textContent = `${fmt(s.paid)} paid so far`;
 
   renderRecs();
   renderList(s);
@@ -152,16 +255,22 @@ function render() {
 
 function renderRecs() {
   const recs = buildRecommendations(state, view);
-  $('#recs').innerHTML = recs.map((r) => `
+  // The most urgent come first, so the top three are the ones worth seeing.
+  const shown = recsExpanded ? recs : recs.slice(0, 3);
+  $('#recs').innerHTML = shown.map((r) => `
     <li class="rec ${r.level}">
       <span class="rec-icon">${REC_ICON[r.level]}</span>
       <div><h3>${esc(r.title)}</h3><p>${esc(r.body)}</p></div>
     </li>`).join('');
+  const more = $('#recsMore');
+  more.hidden = recs.length <= 3;
+  more.textContent = recsExpanded ? 'Show less' : `Show all ${recs.length}`;
 }
 
-function metaFor(e, paid, skipped = false) {
-  const bits = [`<span class="tag">${esc(TYPES[e.type].short)}</span>`];
-  if (e.dueDay) bits.push(`<span>${e.type === 'roth' ? 'On the' : 'Due'} ${ordinal(e.dueDay)}</span>`);
+// One short subtitle line per row: when it is due and the single most useful detail.
+function metaFor(e, skipped = false, late = false) {
+  const bits = [];
+  const day = e.dueDay ? ordinal(e.dueDay) : null;
 
   if (skipped) {
     bits.push('<span>Not counted this month</span>');
@@ -172,36 +281,43 @@ function metaFor(e, paid, skipped = false) {
     return bits.join('');
   }
 
+  if (late) bits.push(`<span class="flag">Was due ${day}</span>`);
+  else if (day) bits.push(`<span>${e.type === 'roth' ? 'On the' : 'Due'} ${day}</span>`);
+
   if (e.type === 'bnpl') {
     const left = bnplRemaining(e, view);
     bits.push(`<span>${left === 1 ? 'Last payment' : `${left} payments left`}</span>`);
-    if (left > 1) bits.push(`<span>ends ${esc(monthLabel(bnplEndMonth(e), true))}</span>`);
-  } else if (HAS_BALANCE.includes(e.type)) {
-    if (e.balance != null) bits.push(`<span>${fmt(e.balance)} balance</span>`);
-    if (e.apr != null) bits.push(`<span>${e.apr}% APR</span>`);
-    if (e.type === 'credit' && e.limit > 0 && e.balance != null) {
-      const u = e.balance / e.limit;
-      bits.push(`<span class="${u >= 0.3 ? 'flag' : ''}">${Math.round(u * 100)}% used</span>`);
-    }
-    if (e.balance > 0) {
-      const p = payoff(e.balance, e.apr, e.payment);
-      bits.push(`<span class="${isFinite(p.months) ? '' : 'flag'}">${isFinite(p.months) ? `paid off in ${duration(p.months)}` : 'payment too low'}</span>`);
-    }
+  } else if (HAS_BALANCE.includes(e.type) && e.balance != null) {
+    bits.push(`<span>${fmtWhole(e.balance)}${e.apr != null ? ` at ${e.apr}%` : ' balance'}</span>`);
   } else if (e.type === 'roth') {
-    const year = Number(view.slice(0, 4));
-    const y = rothYear(e, year, state.settings.rothLimit);
-    const over = y.total > y.limit + 0.5;
-    bits.push(`<span class="${over ? 'flag' : ''}">${fmt(y.total)} of ${fmt(y.limit)} for ${year}</span>`);
-    if (!e.recurring) bits.push('<span>One time</span>');
-  } else if (!e.recurring) {
-    bits.push('<span>One time</span>');
-  }
-
-  if (!paid && view === monthKey() && e.dueDay && e.type !== 'roth') {
-    const day = new Date().getDate();
-    if (e.dueDay < day) bits.push('<span class="flag">past due</span>');
+    const y = rothYear(e, Number(view.slice(0, 4)), state.settings.rothLimit);
+    bits.push(`<span class="${y.total > y.limit + 0.5 ? 'flag' : ''}">${fmtWhole(y.total)} of ${fmtWhole(y.limit)}</span>`);
+  } else {
+    bits.push(`<span>${e.recurring || HAS_BALANCE.includes(e.type) ? esc(TYPES[e.type].label) : 'One time'}</span>`);
   }
   return bits.join('');
+}
+
+// Longer details shown at the top of the edit sheet.
+function detailFor(e) {
+  if (e.type === 'bnpl') {
+    const left = bnplRemaining(e, view);
+    return left === 1 ? 'Last payment this month.' : `${left} payments left, the last in ${monthLabel(bnplEndMonth(e))}.`;
+  }
+  if (HAS_BALANCE.includes(e.type) && e.balance > 0) {
+    const p = payoff(e.balance, e.apr, e.payment);
+    let text = isFinite(p.months)
+      ? `Paid off in ${duration(p.months)} at this payment${p.interest >= 1 ? `, with about ${fmt(p.interest)} in interest` : ''}.`
+      : 'This payment does not cover the interest, so the balance will grow.';
+    if (e.type === 'credit' && e.limit > 0) text += ` ${Math.round((e.balance / e.limit) * 100)}% of your limit is used.`;
+    return text;
+  }
+  if (e.type === 'roth') {
+    const year = Number(view.slice(0, 4));
+    const y = rothYear(e, year, state.settings.rothLimit);
+    return `${fmt(y.total)} of the ${fmt(y.limit)} limit planned for ${year}.`;
+  }
+  return '';
 }
 
 function renderList(s) {
@@ -216,17 +332,20 @@ function renderList(s) {
   $('#sortSelect').value = SORTS[sort] ? sort : 'due';
   $('#paidLastBtn').setAttribute('aria-pressed', String(!!paidLast));
 
+  const today = new Date().getDate();
+  const dim = daysInMonth(view);
   const counted = ordered.map((e) => {
     const isPaid = !!s.paidMap[e.id];
+    const late = !isPaid && view === monthKey() && e.dueDay && e.type !== 'roth' && Math.min(e.dueDay, dim) < today;
     const verb = e.type === 'roth' ? ['Mark contributed', 'Mark not contributed'] : ['Mark paid', 'Mark unpaid'];
     return `
-      <li class="item ${isPaid ? 'is-paid' : ''}" data-id="${esc(e.id)}">
+      <li class="item ${isPaid ? 'is-paid' : ''} ${late ? 'is-late' : ''}" data-id="${esc(e.id)}">
         <button class="check" type="button" data-action="toggle" aria-pressed="${isPaid}" aria-label="${isPaid ? verb[1] : verb[0]}: ${esc(e.name)}">
           <span>${ICONS.check}</span>
         </button>
         <button class="item-main" type="button" data-action="edit" aria-label="Edit ${esc(e.name)}">
-          <span class="item-top"><span class="item-name">${esc(e.name)}</span><span class="item-amt">${fmt(e.payment)}</span></span>
-          <span class="item-meta">${metaFor(e, isPaid)}</span>
+          <span class="item-text"><span class="item-name">${esc(e.name)}</span><span class="item-meta">${metaFor(e, false, late)}</span></span>
+          <span class="amt-pill">${fmt(e.payment)}</span>
         </button>
       </li>`;
   });
@@ -236,8 +355,8 @@ function renderList(s) {
           <span>${ICONS.plus}</span>
         </button>
         <button class="item-main" type="button" data-action="edit" aria-label="Edit ${esc(e.name)}">
-          <span class="item-top"><span class="item-name">${esc(e.name)}</span><span class="item-amt">${fmt(e.payment)}</span></span>
-          <span class="item-meta">${metaFor(e, false, true)}</span>
+          <span class="item-text"><span class="item-name">${esc(e.name)}</span><span class="item-meta">${metaFor(e, true)}</span></span>
+          <span class="amt-pill">${fmt(e.payment)}</span>
         </button>
       </li>`);
   $('#list').innerHTML = [...counted, ...notCounted].join('');
@@ -292,10 +411,10 @@ function syncTypeFields() {
     el.hidden = !el.dataset.show.split(' ').includes(type);
   });
   $('#paymentLabel').textContent = {
-    credit: 'Monthly payment (min or planned)',
     roth: 'Monthly contribution',
   }[type] || 'Monthly payment';
   $('#dueLabel').textContent = type === 'roth' ? 'Contribution day' : 'Due day';
+  expenseForm.elements.payment.placeholder = type === 'credit' ? 'Minimum or planned' : '0.00';
   syncIncludeFields();
 }
 
@@ -315,6 +434,7 @@ function openExpense(id = null) {
   expenseForm.querySelectorAll('[aria-invalid]').forEach((el) => el.removeAttribute('aria-invalid'));
 
   $('#expenseTitle').textContent = e ? 'Edit expense' : 'Add expense';
+  $('#expenseDetail').textContent = e ? detailFor(e) : '';
   $('#removeBtn').hidden = !e;
   f.type.value = e ? e.type : 'credit';
   f.name.value = e ? e.name : '';
@@ -613,7 +733,42 @@ $('#calendarBtn').addEventListener('click', openCalendar);
 
 /* ---------- shared dialog behavior ---------- */
 
-for (const d of [expenseDialog, budgetDialog, calendarDialog]) {
+/* ---------- settings sheet ---------- */
+
+const settingsDialog = $('#settingsDialog');
+$('#settingsBtn').addEventListener('click', () => {
+  renderSettings();
+  settingsDialog.showModal();
+});
+
+/* ---------- chart controls ---------- */
+
+$('#ranges').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-range]');
+  if (!btn) return;
+  state.settings.chartRange = btn.dataset.range;
+  save();
+  renderChartArea();
+});
+
+// Redraw the chart when its width changes (rotation, window resize).
+let chartWidth = 0;
+new ResizeObserver(() => {
+  const w = $('#chart').clientWidth;
+  if (series && w !== chartWidth) {
+    chartWidth = w;
+    renderChart($('#chart'), series, chartHandlers);
+  }
+}).observe($('#chart'));
+
+$('#recsMore').addEventListener('click', () => {
+  recsExpanded = !recsExpanded;
+  renderRecs();
+});
+
+/* ---------- shared dialog behavior ---------- */
+
+for (const d of [expenseDialog, budgetDialog, calendarDialog, settingsDialog]) {
   d.addEventListener('click', (ev) => {
     if (ev.target === d || ev.target.closest('[data-close]')) closeDialog(d);
   });
