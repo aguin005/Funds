@@ -317,7 +317,39 @@ main {
 .item.is-paid .item-amt { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .item.is-paid .tag { color: var(--muted); background: var(--surface-2); }
 
+.item.is-skipped { border-style: dashed; background: transparent; }
+.item.is-skipped .item-name,
+.item.is-skipped .item-amt { color: var(--muted); }
+.item.is-skipped .tag { color: var(--muted); background: var(--surface-2); }
+.check.include span { border-style: dashed; color: var(--muted); }
+.check.include svg { width: 14px; height: 14px; stroke-width: 2.5; }
+.check.include:hover span { border-color: var(--lime); color: var(--lime); }
+
 .empty { display: grid; gap: 6px; text-align: center; padding: 28px 20px; }
+
+.head-actions { display: flex; gap: 8px; }
+
+/* ---------- calendar dialog ---------- */
+
+.cal-list {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.cal-list li + li { border-top: 1px solid var(--line); }
+.cal-list .empty-row { padding: 14px; }
+.cal-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; }
+.cal-item input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--lime); }
+.cal-item.is-disabled { cursor: default; opacity: 0.55; }
+.cal-text { flex: 1; min-width: 0; display: grid; }
+.cal-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-meta { font-size: 13px; color: var(--muted); }
+.cal-amt { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cal-help summary { cursor: pointer; color: var(--lime); font-weight: 600; font-size: 14px; }
+.cal-help ul { margin: 10px 0 0; padding-left: 18px; list-style: disc; display: grid; gap: 6px; font-size: 13px; color: #bdbdbd; }
+
+.toggle-block { display: grid; gap: 4px; }
+.toggle-block p { padding-left: 30px; }
 
 /* ---------- breakdown ---------- */
 
@@ -368,7 +400,7 @@ input:not([type="checkbox"]):not([type="radio"]), select {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 input::placeholder { color: #5c5c5c; }
-input:focus, select:focus { border-color: var(--lime); box-shadow: 0 0 0 3px var(--lime-soft); }
+input:not([type="checkbox"]):not([type="radio"]):focus, select:focus { border-color: var(--lime); box-shadow: 0 0 0 3px var(--lime-soft); }
 input[aria-invalid="true"] { border-color: var(--red); }
 select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 
