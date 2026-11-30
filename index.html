@@ -14,10 +14,48 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css">
-  <script type="module" src="app.js"></script>
+  <link rel="stylesheet" href="styles.css?v=5">
+  <script>
+    // Safety net: if the app does not start (for example a half-updated cache after an update),
+    // show a message with a button that clears the saved app files and reloads. Budget data is kept.
+    (function () {
+      var errors = [];
+      window.addEventListener('error', function (e) { errors.push(e.message || 'A file failed to load'); }, true);
+      window.addEventListener('unhandledrejection', function (e) { errors.push(String((e.reason && e.reason.message) || e.reason)); });
+      window.fundsRepair = function () {
+        var go = function () { location.replace(location.pathname + '?r=' + Date.now()); };
+        var jobs = [];
+        if ('serviceWorker' in navigator) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+            return Promise.all(rs.map(function (r) { return r.unregister(); }));
+          }));
+        }
+        if (window.caches) {
+          jobs.push(caches.keys().then(function (ks) {
+            return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+          }));
+        }
+        Promise.all(jobs).then(go, go);
+      };
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          if (window.fundsReady) return;
+          var box = document.getElementById('bootError');
+          if (!box) return;
+          box.hidden = false;
+          if (errors.length) document.getElementById('bootErrorDetail').textContent = errors[0];
+        }, 2500);
+      });
+    })();
+  </script>
+  <script type="module" src="app.js?v=5"></script>
 </head>
 <body>
+  <div class="boot-error" id="bootError" role="alert" hidden>
+    <p><strong>Funds did not load correctly.</strong> This can happen right after an update. Your budget and expenses are safe.</p>
+    <p class="small" id="bootErrorDetail"></p>
+    <button class="btn primary block" type="button" onclick="fundsRepair()">Reload Funds</button>
+  </div>
   <header class="top">
     <div class="brand" aria-label="Funds">funds<span>.</span></div>
     <nav class="month" aria-label="Month">
