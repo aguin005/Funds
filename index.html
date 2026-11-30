@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="A minimal monthly budget for bills, credit cards and pay later plans. Your data stays on your device.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Funds">
+  <title>Funds</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand" aria-label="Funds">funds<span>.</span></div>
+    <nav class="month" aria-label="Month">
+      <button id="prevMonth" class="icon-btn" type="button" aria-label="Previous month">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <button id="monthLabel" class="month-label" type="button" title="Jump to this month"></button>
+      <button id="nextMonth" class="icon-btn" type="button" aria-label="Next month">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+    </nav>
+  </header>
+
+  <main>
+    <div class="col">
+      <section id="setup" class="card setup" hidden>
+        <h1>What's your budget this month?</h1>
+        <p class="muted">The amount you have to cover expenses, usually your take-home pay.</p>
+        <form id="setupForm" class="inline-form">
+          <label class="sr-only" for="setupBudget">Monthly budget</label>
+          <input id="setupBudget" name="budget" inputmode="decimal" autocomplete="off" placeholder="3,200" required>
+          <button class="btn primary" type="submit">Save</button>
+        </form>
+      </section>
+
+      <section class="card summary" aria-labelledby="remainingLabel">
+        <p class="label" id="remainingLabel">Left after expenses</p>
+        <p class="big" id="remaining">$0.00</p>
+        <div class="bar" role="progressbar" aria-labelledby="barCaption" aria-valuemin="0" aria-valuemax="100" id="bar"><span id="barFill"></span></div>
+        <p class="caption" id="barCaption"></p>
+        <div class="stats">
+          <button class="stat stat-btn" id="editBudget" type="button" aria-label="Edit budget">
+            <span class="label">Budget <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg></span>
+            <span class="value" id="budgetValue"></span>
+            <span class="sub" id="budgetFrom"></span>
+          </button>
+          <div class="stat">
+            <span class="label">Expenses</span>
+            <span class="value" id="totalValue"></span>
+            <span class="sub" id="countValue"></span>
+          </div>
+          <div class="stat">
+            <span class="label">Still due</span>
+            <span class="value" id="dueValue"></span>
+            <span class="sub" id="paidValue"></span>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="recsTitle">
+        <h2 class="section-title" id="recsTitle">Recommendations</h2>
+        <ul class="recs" id="recs"></ul>
+      </section>
+    </div>
+
+    <div class="col">
+      <section aria-labelledby="expTitle">
+        <div class="section-head">
+          <h2 class="section-title" id="expTitle">Expenses</h2>
+          <button class="btn small" id="addInline" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Add
+          </button>
+        </div>
+        <ul class="list" id="list"></ul>
+        <div class="empty card" id="empty" hidden>
+          <p>No expenses for this month yet.</p>
+          <p class="muted">Add credit cards, Affirm, Klarna or Afterpay plans, loans, rent, bills and subscriptions.</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="breakTitle" id="breakdownSection">
+        <h2 class="section-title" id="breakTitle">Breakdown</h2>
+        <ul class="breakdown card" id="breakdown"></ul>
+      </section>
+
+      <section>
+        <details class="card settings">
+          <summary>Settings and backup</summary>
+          <div class="field">
+            <span class="label" id="strategyLabel">Payoff strategy</span>
+            <div class="seg" role="radiogroup" aria-labelledby="strategyLabel">
+              <label><input type="radio" name="strategy" value="avalanche"><span>Avalanche</span></label>
+              <label><input type="radio" name="strategy" value="snowball"><span>Snowball</span></label>
+            </div>
+            <p class="muted small" id="strategyHelp"></p>
+          </div>
+          <div class="field">
+            <label class="label" for="currency">Currency</label>
+            <select id="currency">
+              <option value="USD">USD $</option>
+              <option value="CAD">CAD $</option>
+              <option value="EUR">EUR €</option>
+              <option value="GBP">GBP £</option>
+              <option value="MXN">MXN $</option>
+              <option value="AUD">AUD $</option>
+              <option value="INR">INR ₹</option>
+              <option value="JPY">JPY ¥</option>
+            </select>
+          </div>
+          <div class="field">
+            <span class="label">Your data</span>
+            <p class="muted small">Stored only in this browser. Nothing is sent anywhere. <span id="lastBackup"></span></p>
+            <div class="btn-row">
+              <button class="btn" id="exportBtn" type="button">Export backup</button>
+              <button class="btn" id="importBtn" type="button">Import backup</button>
+              <input type="file" id="importFile" accept="application/json,.json" hidden>
+            </div>
+            <button class="btn danger-text" id="eraseBtn" type="button">Erase all data</button>
+          </div>
+        </details>
+      </section>
+
+      <p class="foot">On a phone, use Share, then Add to Home Screen to install Funds like an app.</p>
+    </div>
+  </main>
+
+  <button class="fab" id="addFab" type="button" aria-label="Add expense">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+
+  <dialog id="expenseDialog" aria-labelledby="expenseTitle">
+    <form id="expenseForm" novalidate>
+      <div class="sheet-head">
+        <h2 id="expenseTitle">Add expense</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <label class="field">
+        <span class="label">Name</span>
+        <input name="name" maxlength="40" autocomplete="off" placeholder="Chase Freedom, Affirm laptop, Rent" required>
+      </label>
+
+      <fieldset class="field">
+        <legend class="label">Type</legend>
+        <div class="chips" id="typeChips"></div>
+      </fieldset>
+
+      <div class="row">
+        <label class="field">
+          <span class="label" id="paymentLabel">Monthly payment</span>
+          <input name="payment" inputmode="decimal" autocomplete="off" placeholder="0.00" required>
+        </label>
+        <label class="field">
+          <span class="label">Due day</span>
+          <input name="dueDay" type="number" inputmode="numeric" min="1" max="31" placeholder="15">
+        </label>
+      </div>
+
+      <div class="row" data-show="credit loan">
+        <label class="field">
+          <span class="label">Current balance</span>
+          <input name="balance" inputmode="decimal" autocomplete="off" placeholder="0.00">
+        </label>
+        <label class="field">
+          <span class="label">APR %</span>
+          <input name="apr" inputmode="decimal" autocomplete="off" placeholder="24.99">
+        </label>
+      </div>
+
+      <label class="field" data-show="credit">
+        <span class="label">Credit limit</span>
+        <input name="limit" inputmode="decimal" autocomplete="off" placeholder="Optional, for utilization tips">
+      </label>
+
+      <label class="field" data-show="bnpl">
+        <span class="label">Payments left, including this month</span>
+        <input name="paymentsLeft" type="number" inputmode="numeric" min="1" max="120" placeholder="4">
+      </label>
+
+      <label class="check-row" data-show="housing bill subscription other">
+        <input type="checkbox" name="recurring" checked>
+        <span>Repeats every month</span>
+      </label>
+
+      <p class="form-error" id="formError" role="alert"></p>
+
+      <div class="sheet-actions">
+        <button class="btn danger-text" type="button" id="removeBtn" hidden>Remove</button>
+        <span class="spacer"></span>
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="budgetDialog" aria-labelledby="budgetTitle">
+    <form id="budgetForm" novalidate>
+      <div class="sheet-head">
+        <h2 id="budgetTitle">Budget</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <label class="field">
+        <span class="label" id="budgetFieldLabel">Budget</span>
+        <input name="budget" inputmode="decimal" autocomplete="off" placeholder="3,200" required>
+      </label>
+      <p class="muted small">Later months use this amount until you set a different one.</p>
+      <p class="form-error" id="budgetError" role="alert"></p>
+      <div class="sheet-actions">
+        <span class="spacer"></span>
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
