@@ -5,12 +5,14 @@ A minimal monthly budget app for credit cards, pay later plans (Affirm, Klarna, 
 ## Features
 
 - **Monthly budget** with month-by-month navigation. A month without its own budget uses the most recent one.
-- **Expenses by type:** credit card, pay later, loan, housing, bill, subscription, other.
+- **Expenses by type:** credit card, pay later, loan, housing, bill, subscription, Roth IRA, other.
   - Credit cards and loans track balance, APR and credit limit, and show a payoff estimate.
   - Pay later plans count down the payments left and drop off automatically when finished.
   - Choose whether a pay later plan counts in a given month. Turn it off when the first payment is next month, or to skip a month; the remaining payments move back one month.
   - Bills and subscriptions can repeat monthly or be one time.
+  - Roth IRA contributions track progress toward the IRS yearly limit ($7,500 for 2026 and 2027, plus $1,100 at age 50 or older), including lump sums entered as other contributions for the year.
 - **Mark paid** for each month, with "still due" totals and past due flags.
+- **Sort** expenses by due date, highest or lowest amount, name or type, with an option to keep paid items at the bottom. The choice is remembered.
 - **Recommendations** that update as you go:
   - Over budget and thin margin warnings
   - Debt payments as a share of your budget
@@ -21,6 +23,7 @@ A minimal monthly budget app for credit cards, pay later plans (Affirm, Klarna, 
   - Payments due in the next 7 days or overdue
   - Subscription totals per month and per year
   - Savings suggestions when you have room
+  - Roth IRA: how much a month maxes out the year, warnings before going over the limit, high-interest debt to weigh against investing, and the April 15 deadline for last year's contributions
 - **Calendar reminders:** tap Calendar to download an `.ics` file with an event on every due date and a reminder (on the day, 1 day, 3 days or 1 week before). Card, loan and bill events repeat monthly; pay later plans get one event per remaining payment.
   - iPhone: tap Download, open the file, then tap Add All.
   - Android: open the file with your calendar app, or import it at calendar.google.com (Settings, Import and export).
@@ -65,5 +68,7 @@ Everything is saved in this browser only. Nothing is sent to a server.
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
 | `sw.js` | Offline caching |
 | `manifest.webmanifest`, `icons/` | Home screen install |
+
+When the IRS announces a new year's IRA limit (usually in November), add it to `IRA_LIMITS` in `logic.js`. Until then, later years use the most recent known limit, and you can set your own in Settings.
 
 After changing any file, bump `CACHE` in `sw.js` (for example `funds-v2`) so installed copies pick up the update.

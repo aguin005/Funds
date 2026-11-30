@@ -86,10 +86,18 @@
             </button>
           </div>
         </div>
+        <div class="list-tools" id="listTools" hidden>
+          <label class="sort-select">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg>
+            <span class="sr-only">Sort expenses by</span>
+            <select id="sortSelect"></select>
+          </label>
+          <button class="toggle-chip" id="paidLastBtn" type="button" aria-pressed="true">Paid last</button>
+        </div>
         <ul class="list" id="list"></ul>
         <div class="empty card" id="empty" hidden>
           <p>No expenses for this month yet.</p>
-          <p class="muted">Add credit cards, Affirm, Klarna or Afterpay plans, loans, rent, bills and subscriptions.</p>
+          <p class="muted">Add credit cards, Affirm, Klarna or Afterpay plans, loans, rent, bills, subscriptions and Roth IRA contributions.</p>
         </div>
       </section>
 
@@ -121,6 +129,11 @@
               <option value="INR">INR ₹</option>
               <option value="JPY">JPY ¥</option>
             </select>
+          </div>
+          <div class="field">
+            <label class="label" for="rothLimit">Roth IRA yearly limit</label>
+            <input id="rothLimit" inputmode="decimal" autocomplete="off">
+            <p class="muted small">Leave blank to use the IRS limit. If you check "50 or older" on a Roth IRA, the catch-up amount is added on top.</p>
           </div>
           <div class="field">
             <span class="label">Your data</span>
@@ -168,7 +181,7 @@
           <input name="payment" inputmode="decimal" autocomplete="off" placeholder="0.00" required>
         </label>
         <label class="field">
-          <span class="label">Due day</span>
+          <span class="label" id="dueLabel">Due day</span>
           <input name="dueDay" type="number" inputmode="numeric" min="1" max="31" placeholder="15">
         </label>
       </div>
@@ -202,7 +215,18 @@
         <input name="paymentsLeft" type="number" inputmode="numeric" min="1" max="120" placeholder="4">
       </label>
 
-      <label class="check-row" data-show="housing bill subscription other">
+      <label class="field" data-show="roth">
+        <span class="label" id="rothExtraLabel">Other contributions this year</span>
+        <input name="rothExtra" inputmode="decimal" autocomplete="off" placeholder="0.00">
+        <span class="muted small">Lump sums, or amounts you put in before adding it here. Counts toward the yearly limit.</span>
+      </label>
+
+      <label class="check-row" data-show="roth">
+        <input type="checkbox" name="catchUp">
+        <span id="catchUpLabel">I'm 50 or older this year</span>
+      </label>
+
+      <label class="check-row" data-show="housing bill subscription roth other">
         <input type="checkbox" name="recurring" checked>
         <span>Repeats every month</span>
       </label>

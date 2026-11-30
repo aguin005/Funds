@@ -1,7 +1,7 @@
 import {
   TYPES, HAS_BALANCE, monthKey, addMonths, monthDiff, monthLabel, ordinal,
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
-  moneyFormatter, buildRecommendations,
+  moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
 } from './logic.js';
 import { REMINDERS, calendarPlan, buildICS } from './calendar.js';
 
@@ -15,7 +15,14 @@ const blank = () => ({
   expenses: [],
   paid: {},
   settings: {
-    strategy: 'avalanche', currency: 'USD', lastExport: null, reminder: '1d', calendarExport: null,
+    strategy: 'avalanche',
+    currency: 'USD',
+    lastExport: null,
+    reminder: '1d',
+    calendarExport: null,
+    sort: 'due',
+    paidLast: true,
+    rothLimit: null,
   },
 });
 
@@ -154,7 +161,7 @@ function renderRecs() {
 
 function metaFor(e, paid, skipped = false) {
   const bits = [`<span class="tag">${esc(TYPES[e.type].short)}</span>`];
-  if (e.dueDay) bits.push(`<span>Due ${ordinal(e.dueDay)}</span>`);
+  if (e.dueDay) bits.push(`<span>${e.type === 'roth' ? 'On the' : 'Due'} ${ordinal(e.dueDay)}</span>`);
 
   if (skipped) {
     bits.push('<span>Not counted this month</span>');
@@ -180,11 +187,17 @@ function metaFor(e, paid, skipped = false) {
       const p = payoff(e.balance, e.apr, e.payment);
       bits.push(`<span class="${isFinite(p.months) ? '' : 'flag'}">${isFinite(p.months) ? `paid off in ${duration(p.months)}` : 'payment too low'}</span>`);
     }
+  } else if (e.type === 'roth') {
+    const year = Number(view.slice(0, 4));
+    const y = rothYear(e, year, state.settings.rothLimit);
+    const over = y.total > y.limit + 0.5;
+    bits.push(`<span class="${over ? 'flag' : ''}">${fmt(y.total)} of ${fmt(y.limit)} for ${year}</span>`);
+    if (!e.recurring) bits.push('<span>One time</span>');
   } else if (!e.recurring) {
     bits.push('<span>One time</span>');
   }
 
-  if (!paid && view === monthKey() && e.dueDay) {
+  if (!paid && view === monthKey() && e.dueDay && e.type !== 'roth') {
     const day = new Date().getDate();
     if (e.dueDay < day) bits.push('<span class="flag">past due</span>');
   }
@@ -192,18 +205,23 @@ function metaFor(e, paid, skipped = false) {
 }
 
 function renderList(s) {
-  const dueSort = (a, b) => (a.dueDay || 99) - (b.dueDay || 99) || b.payment - a.payment;
-  const unpaid = s.items.filter((e) => !s.paidMap[e.id]).sort(dueSort);
-  const paid = s.items.filter((e) => s.paidMap[e.id]).sort(dueSort);
+  const { sort, paidLast } = state.settings;
+  const ordered = sortExpenses(s.items, sort, s.paidMap, paidLast);
+  // Plans not counted this month always sit at the end of the list.
+  const skipped = sortExpenses(s.skipped, sort);
 
-  const skipped = [...s.skipped].sort(dueSort);
+  const total = s.items.length + skipped.length;
+  $('#empty').hidden = total > 0;
+  $('#listTools').hidden = total < 2;
+  $('#sortSelect').value = SORTS[sort] ? sort : 'due';
+  $('#paidLastBtn').setAttribute('aria-pressed', String(!!paidLast));
 
-  $('#empty').hidden = s.items.length + skipped.length > 0;
-  const counted = [...unpaid, ...paid].map((e) => {
+  const counted = ordered.map((e) => {
     const isPaid = !!s.paidMap[e.id];
+    const verb = e.type === 'roth' ? ['Mark contributed', 'Mark not contributed'] : ['Mark paid', 'Mark unpaid'];
     return `
       <li class="item ${isPaid ? 'is-paid' : ''}" data-id="${esc(e.id)}">
-        <button class="check" type="button" data-action="toggle" aria-pressed="${isPaid}" aria-label="${isPaid ? 'Mark unpaid' : 'Mark paid'}: ${esc(e.name)}">
+        <button class="check" type="button" data-action="toggle" aria-pressed="${isPaid}" aria-label="${isPaid ? verb[1] : verb[0]}: ${esc(e.name)}">
           <span>${ICONS.check}</span>
         </button>
         <button class="item-main" type="button" data-action="edit" aria-label="Edit ${esc(e.name)}">
@@ -251,6 +269,10 @@ function renderSettings() {
     ? 'Snowball: pay off the smallest balance first for quick wins.'
     : 'Avalanche: pay off the highest APR first to pay the least interest.';
   $('#currency').value = currency;
+  const limitInput = $('#rothLimit');
+  const year = Number(view.slice(0, 4));
+  limitInput.placeholder = `IRS limit for ${year}: ${fmt(rothLimit(year))}`;
+  if (document.activeElement !== limitInput) limitInput.value = state.settings.rothLimit ?? '';
   $('#lastBackup').textContent = lastExport
     ? `Last backup ${new Date(lastExport).toLocaleDateString()}.`
     : 'No backup yet.';
@@ -269,7 +291,11 @@ function syncTypeFields() {
   expenseForm.querySelectorAll('[data-show]').forEach((el) => {
     el.hidden = !el.dataset.show.split(' ').includes(type);
   });
-  $('#paymentLabel').textContent = type === 'credit' ? 'Monthly payment (min or planned)' : 'Monthly payment';
+  $('#paymentLabel').textContent = {
+    credit: 'Monthly payment (min or planned)',
+    roth: 'Monthly contribution',
+  }[type] || 'Monthly payment';
+  $('#dueLabel').textContent = type === 'roth' ? 'Contribution day' : 'Due day';
   syncIncludeFields();
 }
 
@@ -300,6 +326,11 @@ function openExpense(id = null) {
   f.paymentsLeft.value = e && e.type === 'bnpl' ? bnplRemaining(e, view) : '';
   f.recurring.checked = e ? !!e.recurring : true;
   f.includeMonth.checked = !(e && isSkipped(e, view));
+  const year = view.slice(0, 4);
+  f.rothExtra.value = e?.extra?.[year] ?? '';
+  f.catchUp.checked = !!e?.catchUp;
+  $('#rothExtraLabel').textContent = `Other contributions in ${year}`;
+  $('#catchUpLabel').textContent = `I'm 50 or older in ${year} (adds ${fmt(rothLimit(year, true) - rothLimit(year))} to the limit)`;
   $('#includeLabel').textContent = `Count it in ${monthLabel(view)}`;
   $('#includeHint').textContent = e && e.type === 'bnpl' && monthDiff(e.start, view) > 0
     ? 'Turn off to skip this month. The remaining payments move back one month.'
@@ -385,6 +416,19 @@ expenseForm.addEventListener('submit', (ev) => {
     e.paymentsLeft = null;
     delete e.skip;
     e.recurring = HAS_BALANCE.includes(type) ? true : f.recurring.checked;
+  }
+
+  if (type === 'roth') {
+    const extra = parseNumber(f.rothExtra.value);
+    if (extra != null && extra < 0) return fail(f.rothExtra, 'Other contributions cannot be negative.');
+    const year = view.slice(0, 4);
+    e.extra = { ...(existing?.type === 'roth' ? existing.extra : {}) };
+    if (extra > 0) e.extra[year] = extra;
+    else delete e.extra[year];
+    e.catchUp = f.catchUp.checked;
+  } else {
+    delete e.extra;
+    delete e.catchUp;
   }
 
   if (existing) {
@@ -613,6 +657,29 @@ document.querySelectorAll('input[name="strategy"]').forEach((r) => r.addEventLis
 
 $('#currency').addEventListener('change', (ev) => {
   state.settings.currency = ev.target.value;
+  save();
+  render();
+});
+
+$('#rothLimit').addEventListener('change', (ev) => {
+  const v = parseNumber(ev.target.value);
+  state.settings.rothLimit = v > 0 ? v : null;
+  save();
+  render();
+  toast(v > 0 ? `Roth IRA limit set to ${fmt(v)}` : 'Using the IRS limit');
+});
+
+$('#sortSelect').innerHTML = Object.entries(SORTS)
+  .map(([key, s]) => `<option value="${key}">${esc(s.label)}</option>`).join('');
+
+$('#sortSelect').addEventListener('change', (ev) => {
+  state.settings.sort = ev.target.value;
+  save();
+  render();
+});
+
+$('#paidLastBtn').addEventListener('click', () => {
+  state.settings.paidLast = !state.settings.paidLast;
   save();
   render();
 });
