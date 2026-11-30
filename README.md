@@ -5,6 +5,7 @@ A minimal monthly budget app for credit cards, pay later plans (Affirm, Klarna, 
 ## Features
 
 - **Monthly budget** with month-by-month navigation. A month without its own budget uses the most recent one.
+- **Home screen** with what's left to spend as a large number and a chart of money left through the month. Drag across it (or use the arrow keys) to read any day; 3M, 6M and 1Y show the months ahead.
 - **Expenses by type:** credit card, pay later, loan, housing, bill, subscription, Roth IRA, other.
   - Credit cards and loans track balance, APR and credit limit, and show a payoff estimate.
   - Pay later plans count down the payments left and drop off automatically when finished.
