@@ -2,10 +2,10 @@ import {
   TYPES, HAS_BALANCE, monthKey, addMonths, monthDiff, monthLabel, ordinal,
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
   moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
-  daysInMonth, monthTimeline, monthsTimeline,
-} from './logic.js?v=5';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=5';
-import { renderChart } from './chart.js?v=5';
+  daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor,
+} from './logic.js?v=6';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=6';
+import { renderChart } from './chart.js?v=6';
 
 const STORAGE_KEY = 'funds:v1';
 
@@ -14,6 +14,7 @@ const STORAGE_KEY = 'funds:v1';
 const blank = () => ({
   version: 1,
   budgets: {},
+  adjustments: {},
   expenses: [],
   paid: {},
   settings: {
@@ -35,6 +36,7 @@ function normalize(d) {
   return {
     version: 1,
     budgets: d.budgets && typeof d.budgets === 'object' ? d.budgets : {},
+    adjustments: d.adjustments && typeof d.adjustments === 'object' ? d.adjustments : {},
     expenses: Array.isArray(d.expenses) ? d.expenses.filter((e) => e && e.id && TYPES[e.type]) : [],
     paid: d.paid && typeof d.paid === 'object' ? d.paid : {},
     settings: { ...b.settings, ...(d.settings || {}) },
@@ -103,6 +105,9 @@ const ICONS = {
   alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v6M12 17h.01"/></svg>',
   tip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v6M12 7h.01"/></svg>',
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>',
+  down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>',
+  chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
 };
 
 function downloadFile(file) {
@@ -122,6 +127,7 @@ const REC_ICON = { alert: ICONS.alert, warn: ICONS.alert, tip: ICONS.tip, good: 
 /* ---------- rendering ---------- */
 
 let recsExpanded = false;
+let showYearly = false;
 let series = null;
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -242,7 +248,9 @@ function render() {
   safely('chart', renderChartArea);
 
   $('#budgetValue').textContent = fmt(s.budget.amount);
-  $('#budgetFrom').textContent = s.budget.from && s.budget.from !== view ? `Carried over from ${monthLabel(s.budget.from)}` : '';
+  $('#budgetFrom').textContent = s.budget.adjust
+    ? `${s.budget.adjust > 0 ? '+' : '\u2212'}${fmt(Math.abs(s.budget.adjust))} this month`
+    : s.budget.from && s.budget.from !== view ? `Carried over from ${monthLabel(s.budget.from)}` : '';
   $('#countValue').textContent = s.items.length ? String(s.items.length) : '';
   $('#dueValue').textContent = fmt(s.due);
   $('#paidValue').textContent = `${fmt(s.paid)} paid so far`;
@@ -296,13 +304,17 @@ function metaFor(e, skipped = false, late = false) {
   }
 
   if (late) bits.push(`<span class="flag">Was due ${day}</span>`);
-  else if (day) bits.push(`<span>${e.type === 'roth' ? 'On the' : 'Due'} ${day}</span>`);
+  else if (day) bits.push(`<span>${OPTIONAL.includes(e.type) ? 'On the' : 'Due'} ${day}</span>`);
 
   if (e.type === 'bnpl') {
     const left = bnplRemaining(e, view);
     bits.push(`<span>${left === 1 ? 'Last payment' : `${left} payments left`}</span>`);
   } else if (HAS_BALANCE.includes(e.type) && e.balance != null) {
     bits.push(`<span>${fmtWhole(e.balance)}${e.apr != null ? ` at ${e.apr}%` : ' balance'}</span>`);
+  } else if (e.type === 'savings') {
+    bits.push(`<span>${e.balance > 0 ? `${fmtWhole(e.balance)}${e.apy > 0 ? ` at ${e.apy}% APY` : ''}` : 'Savings'}</span>`);
+  } else if (isYearly(e)) {
+    bits.push('<span>Yearly</span>');
   } else if (e.type === 'roth') {
     const y = rothYear(e, Number(view.slice(0, 4)), state.settings.rothLimit);
     bits.push(`<span class="${y.total > y.limit + 0.5 ? 'flag' : ''}">${fmtWhole(y.total)} of ${fmtWhole(y.limit)}</span>`);
@@ -312,8 +324,34 @@ function metaFor(e, skipped = false, late = false) {
   return bits.join('');
 }
 
+// Subtitle for a yearly subscription that renews in another month.
+function upcomingMeta(e) {
+  const when = nextRenewal(e, view);
+  const [y, mo] = when.split('-').map(Number);
+  const opts = e.dueDay ? { month: 'short', day: 'numeric' } : { month: 'long' };
+  const date = new Date(y, mo - 1, Math.min(e.dueDay || 1, daysInMonth(when))).toLocaleDateString(undefined, opts);
+  return `<span>Renews ${esc(date)}</span><span>Yearly</span>`;
+}
+
+const monthName = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'long' }); };
+
+// Unpaid and past its due day in the current month. Contributions and transfers are never late.
+function isLate(e, paidMap) {
+  return !paidMap[e.id] && view === monthKey() && e.dueDay && !OPTIONAL.includes(e.type)
+    && Math.min(e.dueDay, daysInMonth(view)) < new Date().getDate();
+}
+
 // Longer details shown at the top of the edit sheet.
 function detailFor(e) {
+  if (e.type === 'savings') {
+    const per = monthlyInterest(e.balance, e.apy);
+    const note = 'Only the monthly transfer counts toward your budget; the balance is savings.';
+    return per > 0 ? `Earns about ${fmt(per)} a month (${fmt(per * 12)} a year) at ${e.apy}% APY. ${note}` : `${note} Add a balance and APY to see the interest it earns.`;
+  }
+  if (isYearly(e)) {
+    const when = nextRenewal(e, view);
+    return `Renews in ${monthLabel(when)}${e.dueDay ? ` on the ${ordinal(e.dueDay)}` : ''} for ${fmt(e.payment)}, about ${fmt(e.payment / 12)} a month.`;
+  }
   if (e.type === 'bnpl') {
     const left = bnplRemaining(e, view);
     return left === 1 ? 'Last payment this month.' : `${left} payments left, the last in ${monthLabel(bnplEndMonth(e))}.`;
@@ -341,17 +379,15 @@ function renderList(s) {
   const skipped = sortExpenses(s.skipped, sort);
 
   const total = s.items.length + skipped.length;
-  $('#empty').hidden = total > 0;
+  $('#empty').hidden = total + s.upcoming.length > 0;
   $('#listTools').hidden = total < 2;
   $('#sortSelect').value = SORTS[sort] ? sort : 'due';
   $('#paidLastBtn').setAttribute('aria-pressed', String(!!paidLast));
 
-  const today = new Date().getDate();
-  const dim = daysInMonth(view);
   const counted = ordered.map((e) => {
     const isPaid = !!s.paidMap[e.id];
-    const late = !isPaid && view === monthKey() && e.dueDay && e.type !== 'roth' && Math.min(e.dueDay, dim) < today;
-    const verb = e.type === 'roth' ? ['Mark contributed', 'Mark not contributed'] : ['Mark paid', 'Mark unpaid'];
+    const late = isLate(e, s.paidMap);
+    const verb = { roth: ['Mark contributed', 'Mark not contributed'], savings: ['Mark transferred', 'Mark not transferred'] }[e.type] || ['Mark paid', 'Mark unpaid'];
     return `
       <li class="item ${isPaid ? 'is-paid' : ''} ${late ? 'is-late' : ''}" data-id="${esc(e.id)}">
         <button class="check" type="button" data-action="toggle" aria-pressed="${isPaid}" aria-label="${isPaid ? verb[1] : verb[0]}: ${esc(e.name)}">
@@ -373,7 +409,23 @@ function renderList(s) {
           <span class="amt-pill">${fmt(e.payment)}</span>
         </button>
       </li>`);
-  $('#list').innerHTML = [...counted, ...notCounted].join('');
+  // Yearly subscriptions that renew in other months, behind a toggle.
+  const yearly = [];
+  if (s.upcoming.length) {
+    const n = s.upcoming.length;
+    yearly.push(`<li class="list-toggle"><button type="button" data-action="toggle-yearly" aria-expanded="${showYearly}"><span>${n} yearly subscription${n === 1 ? ' renews' : 's renew'} in other months</span>${ICONS.down}</button></li>`);
+    if (showYearly) {
+      yearly.push(...s.upcoming.map((e) => `
+      <li class="item is-upcoming" data-id="${esc(e.id)}">
+        <span class="slot-icon">${ICONS.calendar}</span>
+        <button class="item-main" type="button" data-action="edit" aria-label="Edit ${esc(e.name)}">
+          <span class="item-text"><span class="item-name">${esc(e.name)}</span><span class="item-meta">${upcomingMeta(e)}</span></span>
+          <span class="amt-pill">${fmt(e.payment)}</span>
+        </button>
+      </li>`));
+    }
+  }
+  $('#list').innerHTML = [...counted, ...notCounted, ...yearly].join('');
 }
 
 function renderBreakdown(s) {
@@ -390,8 +442,10 @@ function renderBreakdown(s) {
   };
   $('#breakdown').innerHTML = rows.map(([type, amt]) => `
     <li>
-      <div class="brk-top"><span>${esc(TYPES[type].label)}</span><span>${fmt(amt)}${esc(share(amt))}</span></div>
-      <div class="brk-bar"><span style="width:${(amt / base) * 100}%"></span></div>
+      <button class="brk-row" type="button" data-type="${type}" aria-label="${esc(TYPES[type].label)}, ${fmt(amt)}. Show these expenses">
+        <span class="brk-top"><span class="brk-name">${esc(TYPES[type].label)}</span><span class="brk-right"><span class="brk-amt">${fmt(amt)}${esc(share(amt))}</span>${ICONS.chev}</span></span>
+        <span class="brk-bar"><span style="width:${(amt / base) * 100}%"></span></span>
+      </button>
     </li>`).join('');
 }
 
@@ -416,6 +470,8 @@ function renderSettings() {
 const expenseDialog = $('#expenseDialog');
 const expenseForm = $('#expenseForm');
 
+$('#renewMonth').innerHTML = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${esc(new Date(2000, i, 1).toLocaleDateString(undefined, { month: 'long' }))}</option>`).join('');
+
 $('#typeChips').innerHTML = Object.entries(TYPES).map(([key, t]) => `
   <label><input type="radio" name="type" value="${key}"><span>${esc(t.label)}</span></label>`).join('');
 
@@ -424,11 +480,17 @@ function syncTypeFields() {
   expenseForm.querySelectorAll('[data-show]').forEach((el) => {
     el.hidden = !el.dataset.show.split(' ').includes(type);
   });
-  $('#paymentLabel').textContent = {
-    roth: 'Monthly contribution',
-  }[type] || 'Monthly payment';
-  $('#dueLabel').textContent = type === 'roth' ? 'Contribution day' : 'Due day';
-  expenseForm.elements.payment.placeholder = type === 'credit' ? 'Minimum or planned' : '0.00';
+  const yearly = type === 'subscription' && expenseForm.elements.billing.value === 'yearly';
+  expenseForm.querySelectorAll('[data-yearly]').forEach((el) => { el.hidden = !yearly; });
+  if (yearly) $('#recurringRow').hidden = true;
+  $('#paymentLabel').textContent = yearly ? 'Yearly price'
+    : { roth: 'Monthly contribution', savings: 'Monthly transfer' }[type] || 'Monthly payment';
+  $('#dueLabel').textContent = yearly ? 'Renewal day'
+    : { roth: 'Contribution day', savings: 'Transfer day' }[type] || 'Due day';
+  $('#balanceLabel').textContent = type === 'savings' ? 'Balance' : 'Current balance';
+  $('#rateLabel').textContent = type === 'savings' ? 'APY %' : 'APR %';
+  expenseForm.elements.payment.placeholder = { credit: 'Minimum or planned', savings: '0 if none' }[type] || '0.00';
+  expenseForm.elements.apr.placeholder = type === 'savings' ? '3.6' : '24.99';
   syncIncludeFields();
 }
 
@@ -455,7 +517,9 @@ function openExpense(id = null) {
   f.payment.value = e ? e.payment : '';
   f.dueDay.value = e?.dueDay ?? '';
   f.balance.value = e?.balance ?? '';
-  f.apr.value = e?.apr ?? '';
+  f.apr.value = (e?.type === 'savings' ? e.apy : e?.apr) ?? '';
+  f.billing.value = e && isYearly(e) ? 'yearly' : 'monthly';
+  f.renewMonth.value = String(e?.renewMonth || Number(view.slice(5)));
   f.limit.value = e?.limit ?? '';
   f.paymentsLeft.value = e && e.type === 'bnpl' ? bnplRemaining(e, view) : '';
   f.recurring.checked = e ? !!e.recurring : true;
@@ -485,7 +549,7 @@ function fail(input, msg) {
 }
 
 expenseForm.addEventListener('change', (ev) => {
-  if (ev.target.name === 'type') syncTypeFields();
+  if (ev.target.name === 'type' || ev.target.name === 'billing') syncTypeFields();
   if (ev.target.name === 'includeMonth') syncIncludeFields();
 });
 
@@ -500,7 +564,10 @@ expenseForm.addEventListener('submit', (ev) => {
   const dueRaw = parseInt(f.dueDay.value, 10);
 
   if (!name) return fail(f.name, 'Give this expense a name.');
-  if (!(payment > 0)) return fail(f.payment, 'Enter a monthly payment greater than zero.');
+  // A savings account can be tracked for its balance alone, so its transfer may be zero.
+  if (type === 'savings' ? payment != null && payment < 0 : !(payment > 0)) {
+    return fail(f.payment, type === 'savings' ? 'Enter a transfer of zero or more.' : 'Enter an amount greater than zero.');
+  }
   if (f.dueDay.value && !(dueRaw >= 1 && dueRaw <= 31)) return fail(f.dueDay, 'Due day should be between 1 and 31.');
 
   const existing = editingId ? state.expenses.find((x) => x.id === editingId) : null;
@@ -508,19 +575,21 @@ expenseForm.addEventListener('submit', (ev) => {
 
   e.name = name.slice(0, 40);
   e.type = type;
-  e.payment = payment;
+  e.payment = payment || 0;
   e.dueDay = f.dueDay.value ? dueRaw : null;
 
-  if (HAS_BALANCE.includes(type)) {
+  if (HAS_BALANCE.includes(type) || type === 'savings') {
     const balance = parseNumber(f.balance.value);
-    const apr = parseNumber(f.apr.value);
+    const rate = parseNumber(f.apr.value);
     if (balance != null && balance < 0) return fail(f.balance, 'Balance cannot be negative.');
-    if (apr != null && (apr < 0 || apr > 100)) return fail(f.apr, 'APR should be between 0 and 100.');
+    if (rate != null && (rate < 0 || rate > 100)) return fail(f.apr, `${type === 'savings' ? 'APY' : 'APR'} should be between 0 and 100.`);
     e.balance = balance;
-    e.apr = apr;
+    e.apr = type === 'savings' ? null : rate;
+    e.apy = type === 'savings' ? rate : null;
   } else {
     e.balance = null;
     e.apr = null;
+    e.apy = null;
   }
 
   if (type === 'credit') {
@@ -550,6 +619,17 @@ expenseForm.addEventListener('submit', (ev) => {
     e.paymentsLeft = null;
     delete e.skip;
     e.recurring = HAS_BALANCE.includes(type) ? true : f.recurring.checked;
+  }
+
+  if (type === 'subscription' && f.billing.value === 'yearly') {
+    const renew = parseInt(f.renewMonth.value, 10);
+    if (!(renew >= 1 && renew <= 12)) return fail(f.renewMonth, 'Pick the month it renews.');
+    e.billing = 'yearly';
+    e.renewMonth = renew;
+    e.recurring = true;
+  } else {
+    delete e.billing;
+    delete e.renewMonth;
   }
 
   if (type === 'roth') {
@@ -605,15 +685,72 @@ $('#removeBtn').addEventListener('click', () => {
 const budgetDialog = $('#budgetDialog');
 const budgetForm = $('#budgetForm');
 
-function openBudget() {
+const adjustForm = $('#adjustForm');
+
+function renderBudgetSheet() {
+  const s = monthSummary(state, view);
+  const name = monthName(view);
+  $('#budgetTitle').textContent = `${name} budget`;
+  $('#budgetTotal').textContent = fmt(s.budget.amount);
+  $('#budgetBreak').textContent = s.budget.adjust
+    ? `${fmt(s.budget.base)} monthly budget ${s.budget.adjust > 0 ? '+' : '\u2212'} ${fmt(Math.abs(s.budget.adjust))} for ${name}`
+    : s.budget.from && s.budget.from !== view ? `Monthly budget, carried over from ${monthLabel(s.budget.from)}` : 'Monthly budget';
+  $('#adjustLabel').textContent = `Change ${name} only`;
+  $('#adjustSubmit').textContent = adjustForm.elements.sign.value === 'sub' ? `Subtract from ${name}` : `Add to ${name}`;
+  $('#adjList').innerHTML = adjustmentsFor(state, view).map((a) => `
+    <li>
+      <span class="adj-amt ${a.amount >= 0 ? 'up' : 'down'}">${a.amount >= 0 ? '+' : '\u2212'}${fmt(Math.abs(a.amount))}</span>
+      <span class="adj-note">${esc(a.note || (a.amount >= 0 ? 'Added' : 'Subtracted'))}</span>
+      <button class="icon-btn" type="button" data-adj="${esc(a.id)}" aria-label="Remove this change"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </li>`).join('');
+}
+
+// sign: 'add' or 'sub' when opened from the quick + and - buttons.
+function openBudget(sign = null) {
+  adjustForm.reset();
   budgetForm.reset();
   $('#budgetError').textContent = '';
-  $('#budgetFieldLabel').textContent = `Budget for ${monthLabel(view)}`;
-  const amount = monthSummary(state, view).budget.amount;
-  budgetForm.elements.budget.value = amount || '';
+  $('#adjustError').textContent = '';
+  if (sign === 'add' || sign === 'sub') adjustForm.elements.sign.value = sign;
+  budgetForm.elements.budget.value = monthSummary(state, view).budget.base || '';
+  renderBudgetSheet();
   budgetDialog.showModal();
-  if (matchMedia('(pointer: fine)').matches) budgetForm.elements.budget.select();
+  if (sign) adjustForm.elements.amount.focus();
 }
+
+adjustForm.addEventListener('change', (ev) => {
+  if (ev.target.name === 'sign') renderBudgetSheet();
+});
+
+adjustForm.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const f = adjustForm.elements;
+  const amount = parseNumber(f.amount.value);
+  if (!(amount > 0)) {
+    $('#adjustError').textContent = 'Enter an amount greater than zero.';
+    f.amount.setAttribute('aria-invalid', 'true');
+    f.amount.focus();
+    return;
+  }
+  const signed = f.sign.value === 'sub' ? -amount : amount;
+  (state.adjustments[view] ||= []).push({ id: uid(), amount: signed, note: f.note.value.trim().slice(0, 40) });
+  save();
+  closeDialog(budgetDialog);
+  render();
+  toast(`${signed > 0 ? 'Added' : 'Subtracted'} ${fmt(amount)} ${signed > 0 ? 'to' : 'from'} ${monthName(view)}`);
+});
+
+$('#adjList').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-adj]');
+  if (!btn) return;
+  const left = adjustmentsFor(state, view).filter((a) => a.id !== btn.dataset.adj);
+  if (left.length) state.adjustments[view] = left;
+  else delete state.adjustments[view];
+  save();
+  render();
+  renderBudgetSheet();
+  toast('Change removed');
+});
 
 function setBudget(value) {
   state.budgets[view] = value;
@@ -662,6 +799,7 @@ const calendarFrom = () => (monthDiff(monthKey(), view) > 0 ? view : monthKey())
 function calendarMeta(e, plan) {
   if (!plan) return 'Add a due day to include it';
   if (plan.kind === 'monthly') return `${ordinal(e.dueDay)} of each month`;
+  if (plan.kind === 'yearly') return `Every year on ${monthName(plan.first)} ${e.dueDay}, next in ${monthLabel(plan.first, true)}`;
   if (e.type === 'bnpl') {
     const n = plan.months.length;
     return `${n} payment${n === 1 ? '' : 's'} on the ${ordinal(e.dueDay)}, last in ${monthLabel(plan.months[n - 1], true)}`;
@@ -782,7 +920,58 @@ $('#recsMore').addEventListener('click', () => {
 
 /* ---------- shared dialog behavior ---------- */
 
-for (const d of [expenseDialog, budgetDialog, calendarDialog, settingsDialog]) {
+/* ---------- breakdown sheet ---------- */
+
+const typeDialog = $('#typeDialog');
+
+function openType(type) {
+  const s = monthSummary(state, view);
+  const items = sortExpenses(s.items.filter((e) => e.type === type), 'amount-desc');
+  const upcoming = s.upcoming.filter((e) => e.type === type);
+  const total = items.reduce((t, e) => t + e.payment, 0);
+  let summary = `${fmt(total)} in ${monthLabel(view)}`;
+  if (s.budget.amount > 0) {
+    const p = (total / s.budget.amount) * 100;
+    summary += `, ${p > 0 && p < 1 ? 'under 1' : Math.round(p)}% of your budget`;
+  }
+  summary += '.';
+  if (type === 'subscription') {
+    const perYear = items.filter((e) => !isYearly(e)).reduce((t, e) => t + e.payment, 0) * 12
+      + [...items, ...upcoming].filter(isYearly).reduce((t, e) => t + e.payment, 0);
+    summary += ` About ${fmt(perYear)} a year, counting yearly plans.`;
+  }
+  $('#typeTitle').textContent = TYPES[type].label;
+  $('#typeSummary').textContent = summary;
+  const row = (e, meta, cls) => `
+    <li class="item ${cls}">
+      <button class="item-main" type="button" data-id="${esc(e.id)}" aria-label="Edit ${esc(e.name)}">
+        <span class="item-text"><span class="item-name">${esc(e.name)}</span><span class="item-meta">${meta}</span></span>
+        <span class="amt-pill">${fmt(e.payment)}</span>
+      </button>
+    </li>`;
+  $('#typeList').innerHTML = [
+    ...items.map((e) => {
+      const late = isLate(e, s.paidMap);
+      return row(e, metaFor(e, false, late), `${s.paidMap[e.id] ? 'is-paid' : ''} ${late ? 'is-late' : ''}`);
+    }),
+    ...upcoming.map((e) => row(e, upcomingMeta(e), 'is-upcoming')),
+  ].join('');
+  typeDialog.showModal();
+}
+
+$('#breakdown').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-type]');
+  if (btn) openType(btn.dataset.type);
+});
+
+$('#typeList').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-id]');
+  if (!btn) return;
+  closeDialog(typeDialog);
+  openExpense(btn.dataset.id);
+});
+
+for (const d of [expenseDialog, budgetDialog, calendarDialog, settingsDialog, typeDialog]) {
   d.addEventListener('click', (ev) => {
     if (ev.target === d || ev.target.closest('[data-close]')) closeDialog(d);
   });
@@ -793,6 +982,11 @@ for (const d of [expenseDialog, budgetDialog, calendarDialog, settingsDialog]) {
 $('#list').addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-action]');
   if (!btn) return;
+  if (btn.dataset.action === 'toggle-yearly') {
+    showYearly = !showYearly;
+    render();
+    return;
+  }
   const id = btn.closest('.item').dataset.id;
   if (btn.dataset.action === 'edit') return openExpense(id);
   if (btn.dataset.action === 'include') {
@@ -814,7 +1008,9 @@ $('#list').addEventListener('click', (ev) => {
 $('#prevMonth').addEventListener('click', () => { view = addMonths(view, -1); render(); });
 $('#nextMonth').addEventListener('click', () => { view = addMonths(view, 1); render(); });
 $('#monthLabel').addEventListener('click', () => { view = monthKey(); render(); });
-$('#editBudget').addEventListener('click', openBudget);
+$('#editBudget').addEventListener('click', () => openBudget());
+$('#budgetPlus').addEventListener('click', () => openBudget('add'));
+$('#budgetMinus').addEventListener('click', () => openBudget('sub'));
 $('#addFab').addEventListener('click', () => openExpense());
 $('#addInline').addEventListener('click', () => openExpense());
 

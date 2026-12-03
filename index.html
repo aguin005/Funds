@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -48,7 +48,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=5"></script>
+  <script type="module" src="app.js?v=6"></script>
 </head>
 <body>
   <div class="boot-error" id="bootError" role="alert" hidden>
@@ -97,11 +97,18 @@
       </section>
 
       <section class="rows" aria-label="Budget">
-        <button class="stat-row" id="editBudget" type="button">
-          <span class="row-text"><span class="row-title">Budget</span><span class="row-sub" id="budgetFrom"></span></span>
-          <span class="row-value" id="budgetValue"></span>
-          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-        </button>
+        <div class="stat-row budget-row">
+          <button class="row-main" id="editBudget" type="button">
+            <span class="row-text"><span class="row-title">Budget</span><span class="row-sub" id="budgetFrom"></span></span>
+            <span class="row-value" id="budgetValue"></span>
+          </button>
+          <button class="round-btn" id="budgetMinus" type="button" aria-label="Subtract from this month's budget">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
+          </button>
+          <button class="round-btn" id="budgetPlus" type="button" aria-label="Add to this month's budget">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
+          </button>
+        </div>
         <div class="stat-row">
           <span class="row-text"><span class="row-title">Still due</span><span class="row-sub" id="paidValue"></span></span>
           <span class="row-value" id="dueValue"></span>
@@ -184,6 +191,14 @@
         <div class="chips" id="typeChips"></div>
       </fieldset>
 
+      <div class="field" data-show="subscription">
+        <span class="label" id="billingLabel">Billed</span>
+        <div class="seg" role="radiogroup" aria-labelledby="billingLabel">
+          <label><input type="radio" name="billing" value="monthly" checked><span>Monthly</span></label>
+          <label><input type="radio" name="billing" value="yearly"><span>Yearly</span></label>
+        </div>
+      </div>
+
       <div class="row">
         <label class="field">
           <span class="label" id="paymentLabel">Monthly payment</span>
@@ -195,13 +210,18 @@
         </label>
       </div>
 
-      <div class="row" data-show="credit loan">
+      <label class="field" data-yearly hidden>
+        <span class="label">Renews in</span>
+        <select name="renewMonth" id="renewMonth"></select>
+      </label>
+
+      <div class="row" data-show="credit loan savings">
         <label class="field">
-          <span class="label">Current balance</span>
+          <span class="label" id="balanceLabel">Current balance</span>
           <input name="balance" inputmode="decimal" autocomplete="off" placeholder="0.00">
         </label>
         <label class="field">
-          <span class="label">APR %</span>
+          <span class="label" id="rateLabel">APR %</span>
           <input name="apr" inputmode="decimal" autocomplete="off" placeholder="24.99">
         </label>
       </div>
@@ -235,7 +255,7 @@
         <span id="catchUpLabel">I'm 50 or older this year</span>
       </label>
 
-      <label class="check-row" data-show="housing bill subscription roth other">
+      <label class="check-row" id="recurringRow" data-show="housing bill subscription savings roth other">
         <input type="checkbox" name="recurring" checked>
         <span>Repeats every month</span>
       </label>
@@ -250,23 +270,50 @@
   </dialog>
 
   <dialog id="budgetDialog" aria-labelledby="budgetTitle">
-    <form id="budgetForm" novalidate>
+    <div class="sheet">
       <div class="sheet-head">
         <h2 id="budgetTitle">Budget</h2>
         <button class="icon-btn" type="button" data-close aria-label="Close">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
-      <label class="field">
-        <span class="label" id="budgetFieldLabel">Budget</span>
-        <input class="input-big" name="budget" inputmode="decimal" autocomplete="off" placeholder="3,200" required>
-      </label>
-      <p class="muted small">Later months use this amount until you set a different one.</p>
-      <p class="form-error" id="budgetError" role="alert"></p>
-      <div class="sheet-actions">
-        <button class="btn primary block" type="submit">Save</button>
+      <div class="budget-total">
+        <p class="budget-big" id="budgetTotal"></p>
+        <p class="muted small" id="budgetBreak"></p>
       </div>
-    </form>
+
+      <form id="adjustForm" class="adjust" novalidate>
+        <span class="label" id="adjustLabel">Change this month only</span>
+        <div class="seg" role="radiogroup" aria-labelledby="adjustLabel">
+          <label><input type="radio" name="sign" value="add" checked><span>+ Add</span></label>
+          <label><input type="radio" name="sign" value="sub"><span>&minus; Subtract</span></label>
+        </div>
+        <div class="row">
+          <label class="field">
+            <span class="label">Amount</span>
+            <input name="amount" inputmode="decimal" autocomplete="off" placeholder="0.00">
+          </label>
+          <label class="field">
+            <span class="label">Note</span>
+            <input name="note" maxlength="40" autocomplete="off" placeholder="Bonus, refund">
+          </label>
+        </div>
+        <p class="form-error" id="adjustError" role="alert"></p>
+        <button class="btn primary block" type="submit" id="adjustSubmit">Add</button>
+      </form>
+
+      <ul class="adj-list" id="adjList"></ul>
+
+      <form id="budgetForm" class="base-budget" novalidate>
+        <label class="field">
+          <span class="label" id="budgetFieldLabel">Monthly budget</span>
+          <input name="budget" inputmode="decimal" autocomplete="off" placeholder="3,200" required>
+        </label>
+        <p class="muted small">Carries over to later months until you change it.</p>
+        <p class="form-error" id="budgetError" role="alert"></p>
+        <button class="btn block" type="submit">Save monthly budget</button>
+      </form>
+    </div>
   </dialog>
 
   <dialog id="calendarDialog" aria-labelledby="calendarTitle">
@@ -356,6 +403,19 @@
         <input type="file" id="importFile" accept="application/json,.json" hidden>
         <button class="btn danger-text block" id="eraseBtn" type="button">Erase all data</button>
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="typeDialog" aria-labelledby="typeTitle">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 id="typeTitle"></h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <p class="sheet-detail" id="typeSummary"></p>
+      <ul class="list" id="typeList"></ul>
     </div>
   </dialog>
 
