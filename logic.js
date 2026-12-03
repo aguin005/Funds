@@ -8,11 +8,21 @@ export const TYPES = {
   housing: { label: 'Housing', short: 'Housing', debt: false },
   bill: { label: 'Bill', short: 'Bill', debt: false },
   subscription: { label: 'Subscription', short: 'Sub', debt: false },
+  savings: { label: 'Savings', short: 'Savings', debt: false },
   roth: { label: 'Roth IRA', short: 'Roth IRA', debt: false },
   other: { label: 'Other', short: 'Other', debt: false },
 };
 
 export const HAS_BALANCE = ['credit', 'loan'];
+
+// Money you set aside rather than owe: optional, so never flagged as due or overdue.
+export const OPTIONAL = ['roth', 'savings'];
+
+// Interest a savings balance earns in a month at a given APY (APY already includes compounding).
+export function monthlyInterest(balance, apy) {
+  if (!(balance > 0) || !(apy > 0)) return 0;
+  return Math.round(balance * (Math.pow(1 + apy / 100, 1 / 12) - 1) * 100) / 100;
+}
 
 /* ---------- Roth IRA ---------- */
 
@@ -140,8 +150,24 @@ export function isScheduled(e, m) {
   if (since < 0) return false;
   if (e.end && monthDiff(e.end, m) > 0) return false;
   if (e.type === 'bnpl') return paymentsBefore(e, m) < (e.paymentsLeft || 1);
+  if (isYearly(e)) return Number(m.slice(5)) === e.renewMonth;
   if (!e.recurring) return since === 0;
   return true;
+}
+
+// Subscriptions billed once a year count only in their renewal month.
+export const isYearly = (e) => e.type === 'subscription' && e.billing === 'yearly' && e.renewMonth >= 1 && e.renewMonth <= 12;
+
+// Month of the next renewal on or after month m.
+export function nextRenewal(e, m) {
+  return addMonths(m, (e.renewMonth - Number(m.slice(5)) + 12) % 12);
+}
+
+// Yearly subscriptions that exist in month m but renew in another month.
+function upcomingYearly(state, m) {
+  return state.expenses
+    .filter((e) => isYearly(e) && monthDiff(e.start, m) >= 0 && !(e.end && monthDiff(e.end, m) > 0) && !isScheduled(e, m))
+    .sort((a, b) => monthDiff(m, nextRenewal(a, m)) - monthDiff(m, nextRenewal(b, m)));
 }
 
 // Whether the expense counts toward month m's totals.
@@ -177,8 +203,13 @@ export function getBudget(budgets, m) {
 const sum = (list) => list.reduce((t, e) => t + (Number(e.payment) || 0), 0);
 const round2 = (n) => Math.round(n * 100) / 100;
 
+// Budget adjustments are one-time additions or subtractions for a single month.
+export const adjustmentsFor = (state, m) => (state.adjustments && state.adjustments[m]) || [];
+
 export function monthSummary(state, m) {
-  const budget = getBudget(state.budgets, m);
+  const base = getBudget(state.budgets, m);
+  const adjust = round2(adjustmentsFor(state, m).reduce((t, a) => t + (Number(a.amount) || 0), 0));
+  const budget = { amount: round2(base.amount + adjust), base: base.amount, adjust, from: base.from };
   const items = state.expenses.filter((e) => isActive(e, m));
   const skipped = state.expenses.filter((e) => isScheduled(e, m) && isSkipped(e, m));
   const paidMap = state.paid[m] || {};
@@ -188,6 +219,7 @@ export function monthSummary(state, m) {
     budget,
     items,
     skipped,
+    upcoming: upcomingYearly(state, m),
     paidMap,
     total,
     paid,
@@ -297,7 +329,7 @@ export function buildRecommendations(state, m, today = new Date()) {
   // Overall fit against the budget.
   if (B > 0 && T > B) {
     const flexible = s.items
-      .filter((e) => ['subscription', 'roth', 'other'].includes(e.type))
+      .filter((e) => ['subscription', 'savings', 'roth', 'other'].includes(e.type))
       .sort((a, b) => b.payment - a.payment)
       .slice(0, 3);
     let body = `Your expenses total ${fmt(T)} against a ${fmt(B)} budget.`;
@@ -396,7 +428,7 @@ export function buildRecommendations(state, m, today = new Date()) {
     const day = today.getDate();
     const dim = daysInMonth(m);
     // Roth contributions are optional, so they are never flagged as due or overdue.
-    const unpaid = s.items.filter((e) => !s.paidMap[e.id] && e.dueDay && e.type !== 'roth');
+    const unpaid = s.items.filter((e) => !s.paidMap[e.id] && e.dueDay && !OPTIONAL.includes(e.type));
     const dueOn = (e) => Math.min(e.dueDay, dim);
     const overdue = unpaid.filter((e) => dueOn(e) < day);
     const soon = unpaid.filter((e) => dueOn(e) >= day && dueOn(e) - day <= 7).sort((a, b) => dueOn(a) - dueOn(b));
@@ -414,11 +446,39 @@ export function buildRecommendations(state, m, today = new Date()) {
     }
   }
 
-  // Subscriptions.
-  const subs = s.items.filter((e) => e.type === 'subscription');
-  const subTotal = sum(subs);
-  if (subs.length >= 3 || (B > 0 && subs.length && subTotal >= B * 0.05)) {
-    add('tip', `Review your ${subs.length} subscription${subs.length === 1 ? '' : 's'}`, `They add up to ${fmt(subTotal)} a month, or ${fmt(subTotal * 12)} a year. Cancel anything you have not used in the last month.`);
+  // Subscriptions, monthly and yearly.
+  const monthlySubs = s.items.filter((e) => e.type === 'subscription' && !isYearly(e));
+  const yearlySubs = [...s.items, ...s.upcoming].filter(isYearly);
+  const subCount = monthlySubs.length + yearlySubs.length;
+  const subYear = sum(monthlySubs) * 12 + sum(yearlySubs);
+  if (subCount >= 3 || (B > 0 && subCount && subYear / 12 >= B * 0.05)) {
+    const yearlyNote = yearlySubs.length ? ` including ${yearlySubs.length} yearly plan${yearlySubs.length === 1 ? '' : 's'}` : '';
+    add('tip', `Review your ${subCount} subscription${subCount === 1 ? '' : 's'}`, `They add up to about ${fmt(subYear / 12)} a month, or ${fmt(subYear)} a year${yearlyNote}. Cancel anything you have not used lately.`);
+  }
+  const renewing = s.upcoming.filter((e) => nextRenewal(e, m) === addMonths(m, 1));
+  if (renewing.length) {
+    const when = (e) => (e.dueDay ? ` on ${monthLabel(addMonths(m, 1), true).split(' ')[0]} ${e.dueDay}` : '');
+    add('tip', renewing.length === 1 ? `${renewing[0].name} renews next month` : `${renewing.length} yearly plans renew next month`, `${renewing.map((e) => `${e.name} (${fmt(e.payment)}${when(e)})`).join(', ')}. Set the money aside now, or cancel before then if you no longer use ${renewing.length === 1 ? 'it' : 'them'}.`);
+  }
+
+  // Savings: emergency fund coverage, and cash versus high-interest debt.
+  const savingsItems = s.items.filter((e) => e.type === 'savings');
+  const cash = savingsItems.reduce((t, e) => t + (Number(e.balance) || 0), 0);
+  const essentials = T - sum(s.items.filter((e) => OPTIONAL.includes(e.type)));
+  if (cash > 0 && essentials > 0) {
+    const months = Math.round((cash / essentials) * 10) / 10;
+    const goal = `${fmt(essentials * 3)} to ${fmt(essentials * 6)}`;
+    const costly = s.items.filter((e) => HAS_BALANCE.includes(e.type) && e.balance > 0 && (e.apr || 0) >= 10).sort((a, b) => b.apr - a.apr)[0];
+    const bestApy = Math.max(0, ...savingsItems.map((e) => Number(e.apy) || 0));
+    if (months < 3) {
+      add('tip', `Savings cover ${months} month${months === 1 ? '' : 's'} of expenses`, `${fmt(cash)} in savings covers about ${months} months of your ${fmt(essentials)} in monthly expenses. A common goal is 3 to 6 months (${goal}).`);
+    } else if (costly && cash - essentials * 3 >= 100) {
+      const move = Math.min(floorTo5(cash - essentials * 3), costly.balance);
+      const saved = (move * ((costly.apr || 0) - bestApy)) / 100;
+      add('tip', `Your savings could pay down ${costly.name}`, `Your cash earns ${bestApy}% while ${costly.name} charges ${costly.apr}%. Keeping 3 months of expenses (${fmt(essentials * 3)}) and moving ${fmt(move)} to the card would save about ${fmt(saved)} a year in interest.`);
+    } else {
+      add('good', `Savings cover ${months} months of expenses`, `${fmt(cash)} in savings covers about ${months} months of your ${fmt(essentials)} in monthly expenses, within or above the common 3 to 6 month goal.`);
+    }
   }
 
   // Roth IRA contributions.
@@ -462,7 +522,8 @@ export function buildRecommendations(state, m, today = new Date()) {
 
   // Healthy leftover with no balances to attack.
   if (B > 0 && R >= B * 0.1 && !balanced.length) {
-    add('good', `${fmt(R)} left after expenses`, `Moving ${fmt(floorTo5(R * 0.5))} to savings this month builds an emergency fund. A common goal is 3 to 6 months of expenses.`);
+    const sv = savingsItems[0];
+    add('good', `${fmt(R)} left after expenses`, `Moving ${fmt(floorTo5(R * 0.5))} to ${sv ? sv.name : 'savings'} this month builds an emergency fund${sv && sv.apy > 0 ? ` and earns ${sv.apy}% APY` : ''}. A common goal is 3 to 6 months of expenses.`);
   }
 
   if (s.items.length && s.items.every((e) => s.paidMap[e.id])) {
