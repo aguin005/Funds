@@ -2,8 +2,8 @@
 // Works with Apple Calendar, Google Calendar, Outlook and most phone calendar apps.
 
 import {
-  TYPES, addMonths, monthDiff, daysInMonth, ordinal, isSkipped, bnplEndMonth,
-} from './logic.js?v=5';
+  TYPES, addMonths, monthDiff, daysInMonth, ordinal, isSkipped, bnplEndMonth, isYearly, nextRenewal,
+} from './logic.js?v=6';
 
 // Alarm offsets for all-day events, measured from midnight at the start of the due date.
 export const REMINDERS = {
@@ -47,6 +47,12 @@ export function calendarPlan(e, from) {
       if (!isSkipped(e, k)) months.push(k);
     }
     return months.length ? { kind: 'list', months } : null;
+  }
+
+  if (isYearly(e)) {
+    const renewal = nextRenewal(e, first);
+    if (e.end && monthDiff(e.end, renewal) > 0) return null;
+    return { kind: 'yearly', first: renewal, until: e.end || null, exclude: [] };
   }
 
   if (!e.recurring) {
@@ -134,14 +140,20 @@ export function buildICS(expenses, { from, reminder = '1d', fmt, now = new Date(
   for (const e of expenses) {
     const plan = calendarPlan(e, from);
     if (!plan) continue;
-    const isRoth = e.type === 'roth';
-    const summary = isRoth ? `${e.name}: contribute ${fmt(e.payment)}` : `${e.name} due: ${fmt(e.payment)}`;
+    // Contributions and transfers are optional, so they read as actions rather than bills.
+    const verb = { roth: ['contribute', 'contribution'], savings: ['transfer', 'transfer'] }[e.type];
+    const summary = verb ? `${e.name}: ${verb[0]} ${fmt(e.payment)}` : `${e.name} due: ${fmt(e.payment)}`;
     const kind = TYPES[e.type]?.label || 'Expense';
-    const what = isRoth ? 'contribution' : 'payment';
+    const what = verb ? verb[1] : 'payment';
+    const yearly = plan.kind === 'yearly';
+    const monthName = yearly ? new Date(2000, e.renewMonth - 1, 1).toLocaleDateString(undefined, { month: 'long' }) : '';
 
-    if (plan.kind === 'monthly') {
-      const rule = ['FREQ=MONTHLY', ...byMonthDay(e.dueDay)];
-      if (plan.until) rule.push(`UNTIL=${dueDate(plan.until, e.dueDay)}`);
+    if (plan.kind === 'monthly' || yearly) {
+      const rule = yearly
+        ? ['FREQ=YEARLY', `BYMONTH=${e.renewMonth}`, ...byMonthDay(e.dueDay)]
+        : ['FREQ=MONTHLY', ...byMonthDay(e.dueDay)];
+      // Until the last day of the final month, so the last occurrence is kept.
+      if (plan.until) rule.push(`UNTIL=${dueDate(plan.until, 31)}`);
       pushEvent(lines, {
         uid: `${e.id}@funds`,
         stamp,
@@ -149,7 +161,9 @@ export function buildICS(expenses, { from, reminder = '1d', fmt, now = new Date(
         rrule: rule.join(';'),
         exdates: plan.exclude.map((k) => dueDate(k, e.dueDay)),
         summary,
-        description: `${kind} ${what} of ${fmt(e.payment)}, ${isRoth ? 'on' : 'due on'} the ${ordinal(e.dueDay)} each month. Added from Funds.`,
+        description: yearly
+          ? `Yearly ${kind.toLowerCase()} of ${fmt(e.payment)}, renews every ${monthName} ${e.dueDay}. Added from Funds.`
+          : `${kind} ${what} of ${fmt(e.payment)}, ${verb ? 'on' : 'due on'} the ${ordinal(e.dueDay)} each month. Added from Funds.`,
         trigger,
       });
     } else {
