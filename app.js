@@ -2,10 +2,10 @@ import {
   TYPES, HAS_BALANCE, monthKey, addMonths, monthDiff, monthLabel, ordinal,
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
   moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
-  daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor,
-} from './logic.js?v=6';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=6';
-import { renderChart } from './chart.js?v=6';
+  daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
+} from './logic.js?v=7';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=7';
+import { renderChart } from './chart.js?v=7';
 
 const STORAGE_KEY = 'funds:v1';
 
@@ -248,8 +248,11 @@ function render() {
   safely('chart', renderChartArea);
 
   $('#budgetValue').textContent = fmt(s.budget.amount);
-  $('#budgetFrom').textContent = s.budget.adjust
-    ? `${s.budget.adjust > 0 ? '+' : '\u2212'}${fmt(Math.abs(s.budget.adjust))} this month`
+  const extras = [];
+  if (s.budget.adjust) extras.push(`${s.budget.adjust > 0 ? '+' : '\u2212'}${fmt(Math.abs(s.budget.adjust))} this month`);
+  if (s.budget.rewards) extras.push(`+${fmt(s.budget.rewards)} cash back`);
+  $('#budgetFrom').textContent = extras.length
+    ? extras.join(', ')
     : s.budget.from && s.budget.from !== view ? `Carried over from ${monthLabel(s.budget.from)}` : '';
   $('#countValue').textContent = s.items.length ? String(s.items.length) : '';
   $('#dueValue').textContent = fmt(s.due);
@@ -309,6 +312,8 @@ function metaFor(e, skipped = false, late = false) {
   if (e.type === 'bnpl') {
     const left = bnplRemaining(e, view);
     bits.push(`<span>${left === 1 ? 'Last payment' : `${left} payments left`}</span>`);
+  } else if (cashbackFor(e) > 0 && !(e.balance > 0)) {
+    bits.push(`<span>${e.cashback}% cash back</span>`);
   } else if (HAS_BALANCE.includes(e.type) && e.balance != null) {
     bits.push(`<span>${fmtWhole(e.balance)}${e.apr != null ? ` at ${e.apr}%` : ' balance'}</span>`);
   } else if (e.type === 'savings') {
@@ -356,13 +361,21 @@ function detailFor(e) {
     const left = bnplRemaining(e, view);
     return left === 1 ? 'Last payment this month.' : `${left} payments left, the last in ${monthLabel(bnplEndMonth(e))}.`;
   }
-  if (HAS_BALANCE.includes(e.type) && e.balance > 0) {
-    const p = payoff(e.balance, e.apr, e.payment);
-    let text = isFinite(p.months)
-      ? `Paid off in ${duration(p.months)} at this payment${p.interest >= 1 ? `, with about ${fmt(p.interest)} in interest` : ''}.`
-      : 'This payment does not cover the interest, so the balance will grow.';
-    if (e.type === 'credit' && e.limit > 0) text += ` ${Math.round((e.balance / e.limit) * 100)}% of your limit is used.`;
-    return text;
+  if (HAS_BALANCE.includes(e.type)) {
+    const parts = [];
+    if (e.balance > 0) {
+      const p = payoff(e.balance, e.apr, e.payment);
+      parts.push(isFinite(p.months)
+        ? `Paid off in ${duration(p.months)} at this payment${p.interest >= 1 ? `, with about ${fmt(p.interest)} in interest` : ''}.`
+        : 'This payment does not cover the interest, so the balance will grow.');
+      if (e.type === 'credit' && e.limit > 0) parts.push(`${Math.round((e.balance / e.limit) * 100)}% of your limit is used.`);
+    }
+    const reward = cashbackFor(e);
+    if (reward > 0) {
+      const spend = e.cardSpend > 0 ? e.cardSpend : e.payment;
+      parts.push(`Earns about ${fmt(reward)} a month in cash back (${e.cashback}% of ${fmt(spend)}), ${fmt(reward * 12)} a year${e.cashbackToBudget === false ? '. It is not added to your budget.' : ', added to your budget each month.'}`);
+    }
+    if (parts.length) return parts.join(' ');
   }
   if (e.type === 'roth') {
     const year = Number(view.slice(0, 4));
@@ -491,6 +504,8 @@ function syncTypeFields() {
   $('#rateLabel').textContent = type === 'savings' ? 'APY %' : 'APR %';
   expenseForm.elements.payment.placeholder = { credit: 'Minimum or planned', savings: '0 if none' }[type] || '0.00';
   expenseForm.elements.apr.placeholder = type === 'savings' ? '3.6' : '24.99';
+  const earns = type === 'credit' && parseNumber(expenseForm.elements.cashback.value) > 0;
+  expenseForm.querySelectorAll('[data-cashback]').forEach((el) => { el.hidden = !earns; });
   syncIncludeFields();
 }
 
@@ -521,6 +536,9 @@ function openExpense(id = null) {
   f.billing.value = e && isYearly(e) ? 'yearly' : 'monthly';
   f.renewMonth.value = String(e?.renewMonth || Number(view.slice(5)));
   f.limit.value = e?.limit ?? '';
+  f.cashback.value = e?.cashback ?? '';
+  f.cardSpend.value = e?.cardSpend ?? '';
+  f.cashbackToBudget.checked = e ? e.cashbackToBudget !== false : true;
   f.paymentsLeft.value = e && e.type === 'bnpl' ? bnplRemaining(e, view) : '';
   f.recurring.checked = e ? !!e.recurring : true;
   f.includeMonth.checked = !(e && isSkipped(e, view));
@@ -547,6 +565,10 @@ function fail(input, msg) {
   input.setAttribute('aria-invalid', 'true');
   input.focus();
 }
+
+expenseForm.addEventListener('input', (ev) => {
+  if (ev.target.name === 'cashback') syncTypeFields();
+});
 
 expenseForm.addEventListener('change', (ev) => {
   if (ev.target.name === 'type' || ev.target.name === 'billing') syncTypeFields();
@@ -594,9 +616,19 @@ expenseForm.addEventListener('submit', (ev) => {
 
   if (type === 'credit') {
     const limit = parseNumber(f.limit.value);
+    const rate = parseNumber(f.cashback.value);
+    const spend = parseNumber(f.cardSpend.value);
+    if (rate != null && (rate < 0 || rate > 20)) return fail(f.cashback, 'Cash back should be between 0 and 20%.');
+    if (spend != null && spend < 0) return fail(f.cardSpend, 'Spending cannot be negative.');
     e.limit = limit > 0 ? limit : null;
+    e.cashback = rate > 0 ? rate : null;
+    e.cardSpend = rate > 0 && spend > 0 ? spend : null;
+    e.cashbackToBudget = f.cashbackToBudget.checked;
   } else {
     e.limit = null;
+    delete e.cashback;
+    delete e.cardSpend;
+    delete e.cashbackToBudget;
   }
 
   if (type === 'bnpl') {
@@ -692,8 +724,11 @@ function renderBudgetSheet() {
   const name = monthName(view);
   $('#budgetTitle').textContent = `${name} budget`;
   $('#budgetTotal').textContent = fmt(s.budget.amount);
-  $('#budgetBreak').textContent = s.budget.adjust
-    ? `${fmt(s.budget.base)} monthly budget ${s.budget.adjust > 0 ? '+' : '\u2212'} ${fmt(Math.abs(s.budget.adjust))} for ${name}`
+  let breakdown = `${fmt(s.budget.base)} monthly budget`;
+  if (s.budget.adjust) breakdown += ` ${s.budget.adjust > 0 ? '+' : '\u2212'} ${fmt(Math.abs(s.budget.adjust))} for ${name}`;
+  if (s.budget.rewards) breakdown += ` + ${fmt(s.budget.rewards)} cash back`;
+  $('#budgetBreak').textContent = s.budget.adjust || s.budget.rewards
+    ? breakdown
     : s.budget.from && s.budget.from !== view ? `Monthly budget, carried over from ${monthLabel(s.budget.from)}` : 'Monthly budget';
   $('#adjustLabel').textContent = `Change ${name} only`;
   $('#adjustSubmit').textContent = adjustForm.elements.sign.value === 'sub' ? `Subtract from ${name}` : `Add to ${name}`;

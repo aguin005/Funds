@@ -9,6 +9,7 @@ A minimal monthly budget app for credit cards, pay later plans (Affirm, Klarna, 
 - **Home screen** with what's left to spend as a large number and a chart of money left through the month. Drag across it (or use the arrow keys) to read any day; 3M, 6M and 1Y show the months ahead.
 - **Expenses by type:** credit card, pay later, loan, housing, bill, subscription, savings, Roth IRA, other.
   - Credit cards and loans track balance, APR and credit limit, and show a payoff estimate.
+  - Credit cards can track a cash back rate. The reward (the rate times the month's card spending, or times the payment if spending is left blank) is added to that month's budget, with a switch to leave it out. A warning appears when interest on a carried balance cancels the reward out.
   - Pay later plans count down the payments left and drop off automatically when finished.
   - Choose whether a pay later plan counts in a given month. Turn it off when the first payment is next month, or to skip a month; the remaining payments move back one month.
   - Bills and subscriptions can repeat monthly or be one time.
@@ -75,10 +76,10 @@ Everything is saved in this browser only. Nothing is sent to a server.
 
 When the IRS announces a new year's IRA limit (usually in November), add it to `IRA_LIMITS` in `logic.js`. Until then, later years use the most recent known limit, and you can set your own in Settings.
 
-**Releasing an update:** raise the version number everywhere it appears, so phones never mix old and new files: `?v=6` in `index.html`, `app.js` and `calendar.js`, and `CACHE` and `V` in `sw.js`. For example, from 6 to 7:
+**Releasing an update:** raise the version number everywhere it appears, so phones never mix old and new files: `?v=7` in `index.html`, `app.js` and `calendar.js`, and `CACHE` and `V` in `sw.js`. For example, from 7 to 8:
 
 ```bash
-sed -i 's/?v=6/?v=7/g' index.html app.js calendar.js && sed -i "s/funds-v6/funds-v7/; s/const V = '6'/const V = '7'/" sw.js
+sed -i 's/?v=7/?v=8/g' index.html app.js calendar.js && sed -i "s/funds-v7/funds-v8/; s/const V = '7'/const V = '8'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

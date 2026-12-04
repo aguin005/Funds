@@ -206,11 +206,21 @@ const round2 = (n) => Math.round(n * 100) / 100;
 // Budget adjustments are one-time additions or subtractions for a single month.
 export const adjustmentsFor = (state, m) => (state.adjustments && state.adjustments[m]) || [];
 
+// Cash back a card earns in a month: its rate times the month's card spending,
+// or times the payment when spending is not given (a card paid in full each month).
+export function cashbackFor(e) {
+  if (e.type !== 'credit' || !(e.cashback > 0)) return 0;
+  const spend = e.cardSpend > 0 ? e.cardSpend : Number(e.payment) || 0;
+  return round2((spend * e.cashback) / 100);
+}
+
 export function monthSummary(state, m) {
   const base = getBudget(state.budgets, m);
   const adjust = round2(adjustmentsFor(state, m).reduce((t, a) => t + (Number(a.amount) || 0), 0));
-  const budget = { amount: round2(base.amount + adjust), base: base.amount, adjust, from: base.from };
   const items = state.expenses.filter((e) => isActive(e, m));
+  // Cash back adds to the month's budget unless the card is set to leave it out.
+  const rewards = round2(items.filter((e) => e.cashbackToBudget !== false).reduce((t, e) => t + cashbackFor(e), 0));
+  const budget = { amount: round2(base.amount + adjust + rewards), base: base.amount, adjust, rewards, from: base.from };
   const skipped = state.expenses.filter((e) => isScheduled(e, m) && isSkipped(e, m));
   const paidMap = state.paid[m] || {};
   const total = round2(sum(items));
@@ -386,6 +396,17 @@ export function buildRecommendations(state, m, today = new Date()) {
       body += ` At ${fmt(target.payment)} a month it is paid off in ${duration(base.months)}.`;
     }
     add('tip', `Pay down ${target.name} first`, body);
+  }
+
+  // Cash back versus interest on the same card.
+  for (const e of s.items.filter((x) => cashbackFor(x) > 0 && x.balance > 0 && x.apr > 0)) {
+    const interest = (e.balance * e.apr) / 1200;
+    const reward = cashbackFor(e);
+    if (interest >= reward) {
+      add('warn', `Interest is cancelling out ${e.name}'s cash back`, `The balance costs about ${fmt(interest)} a month in interest, more than the ${fmt(reward)} the card earns back. Paying the full statement each month keeps the whole reward.`);
+    } else {
+      add('tip', `Interest eats ${pct(interest / reward)} of ${e.name}'s cash back`, `It earns about ${fmt(reward)} a month, but the balance costs ${fmt(interest)} in interest. Paying the full statement each month keeps the whole reward.`);
+    }
   }
 
   // Monthly interest cost on cards.
