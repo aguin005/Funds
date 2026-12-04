@@ -1,41 +1,44 @@
 # Funds
-https://aguin005.github.io/Funds/
-A minimal monthly budget app for credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, bills and subscriptions. Black and lime, mobile first, and it works offline. All data stays in your browser's localStorage.
+
+A minimal monthly budget app for credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, bills, subscriptions and everyday spending. Black and lime, mobile first, and it works offline. All data stays in your browser's localStorage.
 
 ## Features
 
-- **Monthly budget** with month-by-month navigation. A month without its own budget uses the most recent one.
-  - Tap **+** or **−** next to Budget to add or subtract for that month only, such as a bonus, a refund or a surprise cost. Tap Budget to see or remove those changes, or to change the monthly budget.
-- **Home screen** with what's left to spend as a large number and a chart of money left through the month. Drag across it (or use the arrow keys) to read any day; 3M, 6M and 1Y show the months ahead.
-- **Expenses by type:** credit card, pay later, loan, housing, bill, subscription, savings, Roth IRA, other.
-  - Credit cards and loans track balance, APR and credit limit, and show a payoff estimate.
-  - Credit cards can track a cash back rate. The reward (the rate times the month's card spending, or times the payment if spending is left blank) is added to that month's budget, with a switch to leave it out. A warning appears when interest on a carried balance cancels the reward out.
-  - Pay later plans count down the payments left and drop off automatically when finished.
-  - Choose whether a pay later plan counts in a given month. Turn it off when the first payment is next month, or to skip a month; the remaining payments move back one month.
-  - Bills and subscriptions can repeat monthly or be one time.
-  - Subscriptions can be billed monthly or yearly. A yearly plan counts in its renewal month, shows up in other months under a "renews in other months" toggle, and gets a reminder the month before.
-  - Savings (a high-yield account, or brokerage cash like buying power) tracks a monthly transfer, the balance and the APY. Only the transfer counts toward the budget; the balance is shown with the interest it earns.
-  - Roth IRA contributions track progress toward the IRS yearly limit ($7,500 for 2026 and 2027, plus $1,100 at age 50 or older), including lump sums entered as other contributions for the year.
-- **Mark paid** for each month, with "still due" totals and past due flags.
-- **Sort** expenses by due date, highest or lowest amount, name or type, with an option to keep paid items at the bottom. The choice is remembered.
-- **Recommendations** that update as you go:
-  - Over budget and thin margin warnings
-  - Debt payments as a share of your budget
-  - Which balance to pay first (avalanche or snowball) and how much sooner an extra payment pays it off
-  - Payments too low to cover interest
-  - Credit utilization above 30%
-  - Too many pay later plans at once, and when the next one finishes
-  - Payments due in the next 7 days or overdue
-  - Subscription totals per month and per year
-  - Savings suggestions when you have room
-  - Roth IRA: how much a month maxes out the year, warnings before going over the limit, high-interest debt to weigh against investing, and the April 15 deadline for last year's contributions
-- **Calendar reminders:** tap Calendar to download an `.ics` file with an event on every due date and a reminder (on the day, 1 day, 3 days or 1 week before). Card, loan and bill events repeat monthly; pay later plans get one event per remaining payment.
-  - iPhone: tap Download, open the file, then tap Add All.
-  - Android: open the file with your calendar app, or import it at calendar.google.com (Settings, Import and export).
-  - Google Calendar uses its own default notifications instead of the reminder in the file.
-- **Breakdown** of spending by type. Tap a type to see the expenses in it.
-- **Backup:** export and import a JSON file. Erase all data.
-- **Installable** as a home screen app (PWA) with offline support.
+### Getting around
+- **Four tabs:** Home, Expenses, Insights and Settings, along the bottom on a phone and across the top on a computer.
+- **Swipe between months:** swipe the top of the screen left or right, or use the arrows. The big number rolls to its new value and the chart draws in.
+- **Hide amounts:** tap the big number (or the eye next to it) to hide every dollar amount, for checking your budget in public. Remembered on that device.
+- **Undo instead of pop-ups:** removing, erasing and importing happen right away with an **Undo** button, in place of the browser's confirm boxes.
+
+### Home
+- **Left after expenses** as a large number: your budget minus bills and everything you have logged this month.
+- **Chart** of money left through the month, stepping down on each due date and purchase. Drag across it (or use the arrow keys) to read any day; 3M, 6M and 1Y show the months ahead.
+- **Budget, Spent and Still due** rows. Tap **+** or **−** next to Budget to add or subtract for that month only, with a large keypad.
+- The three most urgent recommendations.
+
+### Expenses
+- **Bills:** credit card, pay later, loan, housing, bill, subscription, savings, Roth IRA, other.
+  - **Swipe a bill right** to mark it paid. **Swipe left** for Edit and Remove, or swipe all the way to remove it.
+  - **Name suggestions:** typing Netflix, Affirm, Rent, Chase and other common names suggests them and fills in the type.
+  - **Balances update themselves:** marking a card or loan paid in the current month takes the payment, minus a month of interest, off its balance. Marking a savings transfer done adds the transfer and a month of interest. Unmarking puts it back.
+  - Credit cards and loans track balance, APR and credit limit, and show a payoff estimate. Cards can track cash back, which is added to the month's budget.
+  - Pay later plans count down the payments left; you can choose whether one counts in a given month.
+  - Subscriptions can be billed monthly or yearly. Yearly plans count in their renewal month and get a reminder the month before.
+  - Savings track a monthly transfer, the balance and the APY. Roth IRA contributions track the IRS yearly limit ($7,500 for 2026 and 2027, plus $1,100 at age 50 or older).
+  - Sort by due date, amount, name or type. Calendar reminders export due dates as an `.ics` file.
+- **Spending:** log groceries, gas, eating out and other purchases in two taps with the large keypad (the **Log** button). Group them in categories with an optional monthly limit, like "Dining: $120 of $300". Swipe a purchase left to remove it.
+
+### Insights
+- **All recommendations:** over budget, debt load, what to pay first, interest, utilization, pay later plans, due dates, subscriptions, savings and emergency fund coverage, Roth IRA, cash back, and spending limits (over the limit, or on pace to go over).
+- **Debt-free plan:** one plan across all cards and loans using your avalanche or snowball choice, like "Debt-free by April 2029", with a chart, the order they get paid off, and how much an extra monthly amount saves.
+- **Paychecks:** set your pay schedule (twice a month, every 2 weeks, weekly or monthly) to see which bills each paycheck covers and what is left from each.
+- **Goals:** for example "Emergency fund: $9,000 of $10,000", following a Savings account's balance or an amount you enter, with the monthly amount needed to reach it by a date.
+- **Breakdown** by type. Tap a type to see what is in it.
+
+### Settings
+- Payoff strategy, hide amounts, pay schedule, currency and Roth IRA limit.
+- **Move to another device with a QR code:** tap **Send with QR code** and point the other phone's camera at it, then tap the link. Larger data is split into several codes that are scanned one after another. You can also copy the data as text and paste it under **Receive**, which is the way to bring it into Funds installed on an iPhone home screen (camera links open in Safari). On Android, **Receive** can scan the code inside the app. Nothing is uploaded: the data travels inside the code, in the part of the link that browsers never send to a website.
+- Backup file export and import, and erase all data.
 
 ## Run it on GitHub Pages
 
@@ -58,7 +61,7 @@ Then open http://localhost:8000.
 
 Everything is saved in this browser only. Nothing is sent to a server.
 
-- Data does not sync between devices or browsers.
+- Data does not sync between devices or browsers on its own. Use the QR code or a backup file to move it.
 - Clearing browser data erases it, so export a backup now and then.
 - On iPhone, Safari can clear data for sites you have not visited in a while. Adding Funds to your home screen (Share, then Add to Home Screen) keeps it safe from that.
 
@@ -66,20 +69,27 @@ Everything is saved in this browser only. Nothing is sent to a server.
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | Page layout and dialogs |
+| `index.html` | Page layout, tabs and sheets |
 | `styles.css` | Black and lime theme, responsive layout |
 | `app.js` | UI, localStorage, import and export |
-| `logic.js` | Month math, payoff math and the recommendation rules |
+| `logic.js` | Month math, spending, payoff math and the recommendation rules |
+| `plan.js` | Debt-free plan, paychecks, goals and balance updates |
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
+| `chart.js` | The line chart you can drag across |
+| `keypad.js` | The large amount keypad |
+| `swipe.js` | Swipe actions on list rows |
+| `suggest.js` | Common bill names and their types |
+| `qr.js` | QR code generator (written for this app, no outside code) |
+| `transfer.js` | Packs data for QR codes and puts it back together |
 | `sw.js` | Offline caching |
 | `manifest.webmanifest`, `icons/` | Home screen install |
 
 When the IRS announces a new year's IRA limit (usually in November), add it to `IRA_LIMITS` in `logic.js`. Until then, later years use the most recent known limit, and you can set your own in Settings.
 
-**Releasing an update:** raise the version number everywhere it appears, so phones never mix old and new files: `?v=7` in `index.html`, `app.js` and `calendar.js`, and `CACHE` and `V` in `sw.js`. For example, from 7 to 8:
+**Releasing an update:** raise the version number everywhere it appears, so phones never mix old and new files: `?v=8` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 8 to 9:
 
 ```bash
-sed -i 's/?v=7/?v=8/g' index.html app.js calendar.js && sed -i "s/funds-v7/funds-v8/; s/const V = '7'/const V = '8'/" sw.js
+sed -i 's/?v=8/?v=9/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v8/funds-v9/; s/const V = '8'/const V = '9'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.
