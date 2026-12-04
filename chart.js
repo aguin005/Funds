@@ -23,8 +23,9 @@ function el(name, attrs = {}) {
  *   summary: string          (accessible description)
  * }
  * handlers: { onScrub(index), onEnd() }
+ * opts: { animate } draws the line in from left to right
  */
-export function renderChart(container, series, handlers) {
+export function renderChart(container, series, handlers, opts = {}) {
   container.textContent = '';
   const w = Math.max(200, container.clientWidth);
   const h = Math.max(120, container.clientHeight);
@@ -69,10 +70,11 @@ export function renderChart(container, series, handlers) {
   } else {
     d = series.points.map((p, i) => `${i ? 'L' : 'M'}${xAt(i)},${y(p.value)}`).join(' ');
   }
-  svg.append(el('path', { d, class: 'chart-line', stroke: series.color }));
+  const line = el('path', { d, class: 'chart-line', stroke: series.color });
+  svg.append(line);
 
-  // Endpoint dots for the line mode, so single months read as points.
-  if (series.mode === 'line') {
+  // Dots for the line mode, so single months read as points (skipped for long timelines).
+  if (series.mode === 'line' && series.dots !== false) {
     series.points.forEach((p, i) => {
       svg.append(el('circle', { cx: xAt(i), cy: y(p.value), r: 3, fill: series.color, class: 'chart-pt' }));
     });
@@ -91,6 +93,25 @@ export function renderChart(container, series, handlers) {
   cross.append(vline, dot, tag);
   svg.append(cross);
   container.append(svg);
+
+  // Draw the line in from left to right when the range or month changes.
+  if (opts.animate && typeof line.getTotalLength === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const len = line.getTotalLength();
+    line.style.strokeDasharray = `${len}`;
+    line.style.strokeDashoffset = `${len}`;
+    container.classList.remove('fade-in');
+    void container.offsetWidth;
+    container.classList.add('fade-in');
+    requestAnimationFrame(() => {
+      line.classList.add('draw-in');
+      line.style.strokeDashoffset = '0';
+    });
+    line.addEventListener('transitionend', () => {
+      line.style.strokeDasharray = '';
+      line.style.strokeDashoffset = '';
+      line.classList.remove('draw-in');
+    }, { once: true });
+  }
 
   let current = null;
   const show = (i) => {
