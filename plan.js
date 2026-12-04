@@ -1,0 +1,190 @@
+// Planning math: balances that update when a payment is marked paid, the debt-free plan,
+// paycheck planning and savings goals. Pure functions, no DOM.
+
+import {
+  HAS_BALANCE, addMonths, monthDiff, daysInMonth, monthlyInterest, monthSummary,
+} from './logic.js?v=8';
+
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/* ---------- balances that update themselves ---------- */
+
+// The new balance after this month's payment or transfer, or null when the balance is not tracked.
+// Cards and loans: the balance grows by a month of interest, then the payment comes off.
+// Savings: the transfer and a month of interest go on.
+export function balanceAfterPaid(e) {
+  if (e.balance == null || e.balance === '') return null;
+  const balance = Number(e.balance) || 0;
+  if (HAS_BALANCE.includes(e.type)) {
+    const interest = (balance * (Number(e.apr) || 0)) / 1200;
+    return Math.max(0, round2(balance + interest - (Number(e.payment) || 0)));
+  }
+  if (e.type === 'savings') {
+    return round2(balance + (Number(e.payment) || 0) + monthlyInterest(balance, e.apy));
+  }
+  return null;
+}
+
+/* ---------- debt-free plan ---------- */
+
+// Order to pay extra money in: highest APR first (avalanche) or smallest balance first (snowball).
+function byStrategy(strategy) {
+  return strategy === 'snowball'
+    ? (a, b) => a.balance - b.balance || b.apr - a.apr
+    : (a, b) => b.apr - a.apr || a.balance - b.balance;
+}
+
+function simulate(debts, { strategy, extra, start, paidNow }) {
+  const list = debts.map((d) => ({ ...d }));
+  // The monthly amount stays the same as debts are paid off, so freed-up payments roll into the next one.
+  const monthly = list.reduce((t, d) => t + d.min, 0) + extra;
+  const timeline = [{ month: start, value: round2(list.reduce((t, d) => t + d.balance, 0)), start: true }];
+  const order = [];
+  let interest = 0;
+  for (let i = 0; i < 600; i += 1) {
+    const month = addMonths(start, i);
+    let budget = monthly;
+    for (const d of list) {
+      if (d.balance <= 0.005) continue;
+      // A payment already marked paid this month has already come off the balance.
+      if (i === 0 && paidNow[d.id]) {
+        budget -= d.min;
+        continue;
+      }
+      const charge = (d.balance * d.apr) / 1200;
+      interest += charge;
+      d.balance += charge;
+      const pay = Math.min(d.min, d.balance);
+      d.balance -= pay;
+      budget -= pay;
+    }
+    const open = list.filter((d) => d.balance > 0.005).sort(byStrategy(strategy));
+    for (const d of open) {
+      if (budget <= 0.005) break;
+      const pay = Math.min(budget, d.balance);
+      d.balance -= pay;
+      budget -= pay;
+    }
+    for (const d of list) {
+      if (d.balance <= 0.005 && !d.done) {
+        d.done = month;
+        d.balance = 0;
+        order.push({ id: d.id, name: d.name, month });
+      }
+    }
+    const total = list.reduce((t, d) => t + d.balance, 0);
+    timeline.push({ month, value: round2(total) });
+    if (total <= 0.005) return { debtFree: month, months: i + 1, interest: round2(interest), order, timeline };
+    // Stop early when the balance keeps growing: the payments do not cover the interest.
+    if (i === 24 && total >= timeline[0].value) break;
+  }
+  return { debtFree: null, months: Infinity, interest: Infinity, order, timeline };
+}
+
+/**
+ * expenses: all expenses; cards and loans with a balance and a payment are planned.
+ * Returns null when there is no debt to plan.
+ */
+export function debtPlan(expenses, { strategy = 'avalanche', extra = 0, start, paidNow = {} }) {
+  const debts = expenses
+    .filter((e) => HAS_BALANCE.includes(e.type) && e.balance > 0 && e.payment > 0 && !(e.end && monthDiff(e.end, start) > 0))
+    .map((e) => ({ id: e.id, name: e.name, balance: Number(e.balance), apr: Number(e.apr) || 0, min: Number(e.payment) }));
+  if (!debts.length) return null;
+  const plan = simulate(debts, { strategy, extra: Math.max(0, Number(extra) || 0), start, paidNow });
+  const target = [...debts].sort(byStrategy(strategy))[0];
+  plan.target = target;
+  plan.total = round2(debts.reduce((t, d) => t + d.balance, 0));
+  plan.monthly = round2(debts.reduce((t, d) => t + d.min, 0) + Math.max(0, Number(extra) || 0));
+  if (extra > 0) {
+    const base = simulate(debts, { strategy, extra: 0, start, paidNow });
+    plan.baseline = { debtFree: base.debtFree, months: base.months, interest: base.interest };
+  }
+  return plan;
+}
+
+/* ---------- paycheck planning ---------- */
+
+const toUTC = (ymd) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+const DAY = 864e5;
+
+// Paydays (day numbers) in month m for a pay schedule.
+export function paydays(schedule, m) {
+  if (!schedule) return [];
+  const dim = daysInMonth(m);
+  if (schedule.kind === 'semimonthly') {
+    return [...new Set((schedule.days || []).map((d) => Math.min(Math.max(1, Number(d) || 1), dim)))].sort((a, b) => a - b);
+  }
+  if (schedule.kind === 'monthly') return [Math.min(Math.max(1, Number(schedule.days?.[0]) || 1), dim)];
+  if ((schedule.kind === 'biweekly' || schedule.kind === 'weekly') && /^\d{4}-\d{2}-\d{2}$/.test(schedule.anchor || '')) {
+    const step = schedule.kind === 'weekly' ? 7 : 14;
+    const anchor = toUTC(schedule.anchor);
+    const first = toUTC(`${m}-01`);
+    const last = toUTC(`${m}-${String(dim).padStart(2, '0')}`);
+    let k = Math.ceil((first - anchor) / (step * DAY));
+    const out = [];
+    for (let t = anchor + k * step * DAY; t <= last; k += 1, t = anchor + k * step * DAY) {
+      out.push(new Date(t).getUTCDate());
+    }
+    return out;
+  }
+  return [];
+}
+
+// Which bills each paycheck covers in month m, and what is left from each.
+export function paycheckPlan(state, m, schedule) {
+  const days = paydays(schedule, m);
+  if (!days.length) return null;
+  const s = monthSummary(state, m);
+  const dim = daysInMonth(m);
+  const fromBudget = !(schedule.amount > 0);
+  const amount = fromBudget ? round2(s.budget.amount / days.length) : Number(schedule.amount);
+  const groups = days.map((day) => ({ day, amount, bills: [], total: 0, early: 0 }));
+  for (const e of s.items) {
+    const due = e.dueDay ? Math.min(e.dueDay, dim) : null;
+    let idx = 0;
+    if (due != null) {
+      for (let i = 0; i < days.length; i += 1) if (days[i] <= due) idx = i;
+    }
+    const early = due != null && due < days[0];
+    groups[idx].bills.push({ e, due, early });
+    groups[idx].total = round2(groups[idx].total + e.payment);
+    if (early) groups[idx].early += 1;
+  }
+  for (const g of groups) {
+    g.bills.sort((a, b) => (a.due || 0) - (b.due || 0));
+    g.left = round2(g.amount - g.total);
+  }
+  return { groups, fromBudget, amount, income: round2(amount * days.length) };
+}
+
+/* ---------- savings goals ---------- */
+
+// Progress toward a goal. A goal can follow a Savings account's balance or a saved amount typed in.
+export function goalProgress(goal, state, now) {
+  const acct = goal.savingsId ? state.expenses.find((e) => e.id === goal.savingsId && e.type === 'savings') : null;
+  const current = round2(acct ? Number(acct.balance) || 0 : Number(goal.saved) || 0);
+  const target = Number(goal.target) || 0;
+  const remaining = round2(Math.max(0, target - current));
+  const out = { current, target, remaining, pct: target > 0 ? Math.min(1, current / target) : 0, done: target > 0 && current >= target, acct };
+  if (goal.by && /^\d{4}-\d{2}$/.test(goal.by)) {
+    const months = monthDiff(now, goal.by);
+    out.late = months < 0 && !out.done;
+    out.monthsLeft = Math.max(1, months);
+    out.perMonth = round2(remaining / out.monthsLeft);
+  }
+  // When it follows an account with a monthly transfer, estimate the month the goal is reached,
+  // counting this month's transfer as the first.
+  if (acct && acct.payment > 0 && !out.done) {
+    let bal = current;
+    let k = 0;
+    while (bal < target && k < 600) {
+      bal += acct.payment + monthlyInterest(bal, acct.apy);
+      k += 1;
+    }
+    out.eta = k < 600 ? addMonths(now, k - 1) : null;
+  }
+  return out;
+}

@@ -1,8 +1,8 @@
 // Offline support. Every request checks with the server first (a quick "has it changed?"
 // check), so a phone never mixes old and new files after an update. Saved copies are
 // only used when there is no connection.
-const CACHE = 'funds-v7';
-const V = '7';
+const CACHE = 'funds-v8';
+const V = '8';
 const ASSETS = [
   './',
   './index.html',
@@ -11,6 +11,12 @@ const ASSETS = [
   `./logic.js?v=${V}`,
   `./calendar.js?v=${V}`,
   `./chart.js?v=${V}`,
+  `./plan.js?v=${V}`,
+  `./suggest.js?v=${V}`,
+  `./transfer.js?v=${V}`,
+  `./qr.js?v=${V}`,
+  `./keypad.js?v=${V}`,
+  `./swipe.js?v=${V}`,
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',

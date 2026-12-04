@@ -214,6 +214,38 @@ export function cashbackFor(e) {
   return round2((spend * e.cashback) / 100);
 }
 
+/* ---------- everyday spending ---------- */
+
+export const DEFAULT_CATEGORIES = [
+  { id: 'groceries', name: 'Groceries', limit: null },
+  { id: 'dining', name: 'Dining', limit: null },
+  { id: 'gas', name: 'Gas', limit: null },
+  { id: 'shopping', name: 'Shopping', limit: null },
+  { id: 'fun', name: 'Fun', limit: null },
+  { id: 'other', name: 'Other', limit: null },
+];
+
+// Purchases logged in month m, newest first.
+export function purchasesIn(state, m) {
+  return (state.purchases || [])
+    .filter((p) => typeof p.date === 'string' && p.date.slice(0, 7) === m)
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0));
+}
+
+// Spending per category in month m. Purchases whose category was removed count as Other.
+export function categorySummary(state, m) {
+  const cats = (state.categories && state.categories.length ? state.categories : DEFAULT_CATEGORIES);
+  const known = new Set(cats.map((c) => c.id));
+  const fallback = cats.find((c) => c.id === 'other') || cats[cats.length - 1];
+  const totals = new Map(cats.map((c) => [c.id, { ...c, spent: 0, count: 0 }]));
+  for (const p of purchasesIn(state, m)) {
+    const row = totals.get(known.has(p.cat) ? p.cat : fallback.id);
+    row.spent = round2(row.spent + (Number(p.amount) || 0));
+    row.count += 1;
+  }
+  return [...totals.values()];
+}
+
 export function monthSummary(state, m) {
   const base = getBudget(state.budgets, m);
   const adjust = round2(adjustmentsFor(state, m).reduce((t, a) => t + (Number(a.amount) || 0), 0));
@@ -225,6 +257,8 @@ export function monthSummary(state, m) {
   const paidMap = state.paid[m] || {};
   const total = round2(sum(items));
   const paid = round2(sum(items.filter((e) => paidMap[e.id])));
+  const purchases = purchasesIn(state, m);
+  const spent = round2(purchases.reduce((t, p) => t + (Number(p.amount) || 0), 0));
   return {
     budget,
     items,
@@ -234,7 +268,11 @@ export function monthSummary(state, m) {
     total,
     paid,
     due: round2(total - paid),
-    remaining: round2(budget.amount - total),
+    purchases,
+    spent,
+    committed: round2(total + spent),
+    // Money left after bills and everything logged so far.
+    remaining: round2(budget.amount - total - spent),
   };
 }
 
@@ -247,12 +285,16 @@ export function monthTimeline(state, m) {
   const dim = daysInMonth(m);
   const byDay = Array.from({ length: dim + 1 }, () => []);
   for (const e of s.items) byDay[e.dueDay ? Math.min(e.dueDay, dim) : 0].push(e);
+  // Purchases come out on the day they were made.
+  const buysByDay = Array.from({ length: dim + 1 }, () => []);
+  for (const p of s.purchases) buysByDay[Math.min(Math.max(Number(p.date.slice(8, 10)) || 1, 1), dim)].push(p);
   const start = round2(s.budget.amount - sum(byDay[0]));
   let left = start;
   const points = [];
   for (let d = 1; d <= dim; d += 1) {
-    left = round2(left - sum(byDay[d]));
-    points.push({ day: d, value: left, items: byDay[d] });
+    const bought = buysByDay[d].reduce((t, p) => t + (Number(p.amount) || 0), 0);
+    left = round2(left - sum(byDay[d]) - bought);
+    points.push({ day: d, value: left, items: byDay[d], buys: buysByDay[d], bought: round2(bought) });
   }
   return { start, undated: byDay[0], points };
 }
@@ -315,9 +357,10 @@ const names = (list) => {
 
 const LEVEL_ORDER = { alert: 0, warn: 1, tip: 2, good: 3 };
 
-export function buildRecommendations(state, m, today = new Date()) {
+// opts.fmt lets the app pass a formatter that hides amounts.
+export function buildRecommendations(state, m, today = new Date(), opts = {}) {
   const s = monthSummary(state, m);
-  const fmt = moneyFormatter(state.settings.currency);
+  const fmt = opts.fmt || moneyFormatter(state.settings.currency);
   const B = s.budget.amount;
   const T = s.total;
   const R = s.remaining;
@@ -337,15 +380,17 @@ export function buildRecommendations(state, m, today = new Date()) {
   }
 
   // Overall fit against the budget.
-  if (B > 0 && T > B) {
+  if (B > 0 && T + s.spent > B) {
     const flexible = s.items
       .filter((e) => ['subscription', 'savings', 'roth', 'other'].includes(e.type))
       .sort((a, b) => b.payment - a.payment)
       .slice(0, 3);
-    let body = `Your expenses total ${fmt(T)} against a ${fmt(B)} budget.`;
+    let body = s.spent
+      ? `Your bills (${fmt(T)}) and everyday spending (${fmt(s.spent)}) total ${fmt(T + s.spent)} against a ${fmt(B)} budget.`
+      : `Your expenses total ${fmt(T)} against a ${fmt(B)} budget.`;
     if (flexible.length) body += ` Start by pausing or cutting flexible costs like ${names(flexible)}.`;
     body += ' If a card or loan payment is the problem, call the lender before the due date and ask about a hardship plan.';
-    add('alert', `Over budget by ${fmt(T - B)}`, body);
+    add('alert', `Over budget by ${fmt(T + s.spent - B)}`, body);
   } else if (B > 0 && R < B * 0.05) {
     add('warn', `Only ${fmt(R)} of breathing room`, 'One surprise expense could push you over. Hold off on new purchases and new pay later plans this month.');
   }
@@ -500,6 +545,30 @@ export function buildRecommendations(state, m, today = new Date()) {
     } else {
       add('good', `Savings cover ${months} months of expenses`, `${fmt(cash)} in savings covers about ${months} months of your ${fmt(essentials)} in monthly expenses, within or above the common 3 to 6 month goal.`);
     }
+  }
+
+  // Everyday spending against category limits.
+  const cats = categorySummary(state, m);
+  const over = cats.filter((c) => c.limit > 0 && c.spent > c.limit);
+  if (over.length) {
+    add('warn', over.length === 1 ? `${over[0].name} is over its limit` : `${over.length} categories are over their limits`, `${over.map((c) => `${c.name}: ${fmt(c.spent)} of ${fmt(c.limit)}`).join(', ')}. Ease off for the rest of the month, or raise the limit if it was too tight.`);
+  }
+  if (m === current) {
+    const day = today.getDate();
+    const dim = daysInMonth(m);
+    if (day >= 5 && day < dim) {
+      for (const c of cats.filter((x) => x.limit > 0 && x.spent > 0 && x.spent <= x.limit)) {
+        const projected = (c.spent / day) * dim;
+        if (projected > c.limit * 1.1) {
+          const perDay = (c.limit - c.spent) / (dim - day + 1);
+          add('tip', `${c.name} is on pace for ${fmt(projected)}`, `You have spent ${fmt(c.spent)} of ${fmt(c.limit)} so far. About ${fmt(perDay)} a day for the rest of the month keeps it within the limit.`);
+        }
+      }
+    }
+  }
+  const planned = cats.reduce((t, c) => t + (c.limit > 0 ? c.limit : 0), 0);
+  if (B > 0 && planned > 0 && T + planned > B) {
+    add('warn', 'Bills and spending limits are more than your budget', `Bills (${fmt(T)}) plus spending limits (${fmt(planned)}) come to ${fmt(T + planned)}, ${fmt(T + planned - B)} over your ${fmt(B)} budget. Lower a limit or add to this month's budget.`);
   }
 
   // Roth IRA contributions.

@@ -3,11 +3,20 @@ import {
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
   moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
-} from './logic.js?v=7';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=7';
-import { renderChart } from './chart.js?v=7';
+  DEFAULT_CATEGORIES, categorySummary,
+} from './logic.js?v=8';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=8';
+import { renderChart } from './chart.js?v=8';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress } from './plan.js?v=8';
+import { suggestNames, guessType } from './suggest.js?v=8';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=8';
+import { encodeQR, byteCapacity } from './qr.js?v=8';
+import { createKeypad, padDisplay } from './keypad.js?v=8';
+import { enableSwipe } from './swipe.js?v=8';
 
 const STORAGE_KEY = 'funds:v1';
+const HIDE_KEY = 'funds:hide';
+const INCOMING_KEY = 'funds:incoming';
 
 /* ---------- state ---------- */
 
@@ -17,6 +26,10 @@ const blank = () => ({
   adjustments: {},
   expenses: [],
   paid: {},
+  purchases: [],
+  categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+  goals: [],
+  paySchedule: null,
   settings: {
     strategy: 'avalanche',
     currency: 'USD',
@@ -27,19 +40,30 @@ const blank = () => ({
     paidLast: true,
     rothLimit: null,
     chartRange: '1M',
+    planExtra: 0,
+    lastCat: null,
   },
 });
 
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+
 function normalize(d) {
   const b = blank();
-  if (!d || typeof d !== 'object') return b;
+  if (!isObj(d)) return b;
+  const cats = Array.isArray(d.categories) ? d.categories.filter((c) => c && c.id && c.name) : [];
   return {
     version: 1,
-    budgets: d.budgets && typeof d.budgets === 'object' ? d.budgets : {},
-    adjustments: d.adjustments && typeof d.adjustments === 'object' ? d.adjustments : {},
+    budgets: isObj(d.budgets) ? d.budgets : {},
+    adjustments: isObj(d.adjustments) ? d.adjustments : {},
     expenses: Array.isArray(d.expenses) ? d.expenses.filter((e) => e && e.id && TYPES[e.type]) : [],
-    paid: d.paid && typeof d.paid === 'object' ? d.paid : {},
-    settings: { ...b.settings, ...(d.settings || {}) },
+    paid: isObj(d.paid) ? d.paid : {},
+    purchases: Array.isArray(d.purchases)
+      ? d.purchases.filter((p) => p && p.id && Number(p.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(p.date || ''))
+      : [],
+    categories: cats.length ? cats : b.categories,
+    goals: Array.isArray(d.goals) ? d.goals.filter((g) => g && g.id && g.name && Number(g.target) > 0) : [],
+    paySchedule: isObj(d.paySchedule) ? d.paySchedule : null,
+    settings: { ...b.settings, ...(isObj(d.settings) ? d.settings : {}) },
   };
 }
 
@@ -63,17 +87,43 @@ function save() {
 let state = load();
 let view = monthKey();
 let editingId = null;
+let tab = 'home';
+let expView = 'bills';
+let hidden = false;
+try { hidden = localStorage.getItem(HIDE_KEY) === '1'; } catch { /* private mode */ }
 
 /* ---------- helpers ---------- */
 
 const $ = (sel) => document.querySelector(sel);
-const fmt = (n) => moneyFormatter(state.settings.currency)(n);
+const round2 = (n) => Math.round(n * 100) / 100;
+const realFmt = (n) => moneyFormatter(state.settings.currency)(n);
+
+// With amounts hidden, every amount shows as the currency sign and dots.
+function maskedMoney() {
+  try {
+    const parts = new Intl.NumberFormat(undefined, { style: 'currency', currency: state.settings.currency }).formatToParts(0);
+    let done = false;
+    return parts.map((p) => {
+      if (['integer', 'group', 'decimal', 'fraction'].includes(p.type)) {
+        if (done) return '';
+        done = true;
+        return '••••';
+      }
+      return p.value;
+    }).join('');
+  } catch {
+    return '••••';
+  }
+}
+
+const fmt = (n) => (hidden ? maskedMoney() : realFmt(n));
 // Whole amounts for short labels, like $2,400.
 const fmtWhole = (n) => {
+  if (hidden) return maskedMoney();
   try {
     return new Intl.NumberFormat(undefined, { style: 'currency', currency: state.settings.currency, maximumFractionDigits: 0 }).format(n);
   } catch {
-    return fmt(n);
+    return realFmt(n);
   }
 };
 
@@ -90,14 +140,55 @@ function parseNumber(v) {
 }
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function todayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const monthName = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'long' }); };
+const shortDate = (ymd) => { const [y, mo, d] = ymd.split('-').map(Number); return new Date(y, mo - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+
+/* ---------- toast with Undo ---------- */
 
 let toastTimer;
-function toast(msg) {
+let toastRun = null;
+function toast(msg, action = null) {
   const el = $('#toast');
-  el.textContent = msg;
+  $('#toastText').textContent = msg;
+  const btn = $('#toastAction');
+  toastRun = action ? action.run : null;
+  btn.hidden = !action;
+  btn.textContent = action ? action.label : '';
+  el.classList.toggle('has-action', !!action);
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), action ? 6000 : 2600);
+}
+
+$('#toastAction').addEventListener('click', () => {
+  const run = toastRun;
+  toastRun = null;
+  $('#toast').classList.remove('show');
+  if (run) run();
+});
+
+// Make a change, save it, and offer to undo it. Replaces the browser's confirm boxes.
+function withUndo(message, change) {
+  const before = JSON.stringify(state);
+  change();
+  save();
+  render();
+  toast(message, {
+    label: 'Undo',
+    run: () => {
+      state = normalize(JSON.parse(before));
+      save();
+      render();
+      toast('Undone');
+    },
+  });
 }
 
 const ICONS = {
@@ -108,7 +199,9 @@ const ICONS = {
   down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>',
   chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+  bag: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0"/></svg>',
 };
+const REC_ICON = { alert: ICONS.alert, warn: ICONS.alert, tip: ICONS.tip, good: ICONS.check };
 
 function downloadFile(file) {
   const a = document.createElement('a');
@@ -122,21 +215,134 @@ function downloadFile(file) {
 
 const canShareFile = (file) => matchMedia('(pointer: coarse)').matches
   && !!navigator.canShare && navigator.canShare({ files: [file] });
-const REC_ICON = { alert: ICONS.alert, warn: ICONS.alert, tip: ICONS.tip, good: ICONS.check };
 
-/* ---------- rendering ---------- */
+function closeDialog(d) {
+  if (d.open) d.close();
+}
+
+// Draw each part of the page on its own, so one failure cannot blank everything.
+function safely(name, fn) {
+  try {
+    fn();
+  } catch (err) {
+    console.error(`Funds: could not show ${name}`, err);
+    const box = $('#bootError');
+    if (box && box.hidden) {
+      box.hidden = false;
+      $('#bootErrorDetail').textContent = `Could not show ${name}: ${err && err.message ? err.message : err}`;
+    }
+  }
+}
+
+/* ---------- tabs ---------- */
+
+const TABS = ['home', 'expenses', 'insights', 'settings'];
+
+function showTab(name, { push = true, sub = null } = {}) {
+  if (!TABS.includes(name)) name = 'home';
+  if (sub) expView = sub;
+  const changed = name !== tab;
+  tab = name;
+  document.querySelectorAll('.screen').forEach((el) => { el.hidden = el.dataset.screen !== name; });
+  document.querySelectorAll('#tabbar [data-tab]').forEach((b) => {
+    if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  syncExpView();
+  syncFab();
+  if (push) {
+    const hash = name === 'home' ? '' : name === 'expenses' && expView === 'spending' ? '#spending' : `#${name}`;
+    if (location.hash !== hash && !(hash === '' && !location.hash)) history.pushState(null, '', hash || location.pathname + location.search);
+  }
+  if (changed) window.scrollTo(0, 0);
+}
+
+function syncExpView() {
+  $('#billsView').hidden = expView !== 'bills';
+  $('#spendView').hidden = expView !== 'spending';
+  document.querySelectorAll('.view-seg [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === expView)));
+}
+
+function syncFab() {
+  const fab = $('#addFab');
+  fab.hidden = !(tab === 'home' || tab === 'expenses');
+  const bill = tab === 'expenses' && expView === 'bills';
+  $('#fabLabel').textContent = bill ? 'Add' : 'Log';
+  fab.setAttribute('aria-label', bill ? 'Add a bill' : 'Log a purchase');
+}
+
+function tabFromHash() {
+  const h = location.hash.replace('#', '');
+  if (h === 'spending') return showTab('expenses', { push: false, sub: 'spending' });
+  if (h === 'expenses') return showTab('expenses', { push: false, sub: 'bills' });
+  if (TABS.includes(h)) return showTab(h, { push: false });
+  return showTab('home', { push: false });
+}
+
+$('#tabbar').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-tab]');
+  if (!btn) return;
+  showTab(btn.dataset.tab, { sub: btn.dataset.tab === 'expenses' ? expView : null });
+});
+
+document.querySelector('.view-seg').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-view]');
+  if (!btn) return;
+  showTab('expenses', { sub: btn.dataset.view });
+});
+
+window.addEventListener('popstate', () => {
+  if (!location.hash.startsWith('#import=')) tabFromHash();
+});
+
+/* ---------- hide amounts ---------- */
+
+function setHidden(on) {
+  hidden = on;
+  try { localStorage.setItem(HIDE_KEY, on ? '1' : '0'); } catch { /* private mode */ }
+  heroShown = null;
+  render();
+  toast(on ? 'Amounts hidden' : 'Amounts shown');
+}
+
+$('#hideBtn').addEventListener('click', () => setHidden(!hidden));
+$('#hideSwitch').addEventListener('change', (ev) => setHidden(ev.target.checked));
+
+/* ---------- hero number and chart ---------- */
 
 let recsExpanded = false;
 let showYearly = false;
 let series = null;
+let heroShown = null;
+let heroTween = 0;
+let lastChartKey = '';
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-function setHero(label, value, negative) {
+function setHeroLabel(label, negative) {
   $('#remainingLabel').textContent = label;
-  const big = $('#remaining');
-  big.textContent = value;
-  big.classList.toggle('is-negative', negative);
+  $('#remaining').classList.toggle('is-negative', negative);
+}
+
+// The big number rolls from its old value to the new one.
+function showHeroValue(value, animate) {
+  const el = $('#remaining');
+  cancelAnimationFrame(heroTween);
+  const from = heroShown;
+  heroShown = value;
+  if (!animate || hidden || from == null || from === value || reducedMotion()) {
+    el.textContent = fmt(Math.abs(value));
+    return;
+  }
+  const start = performance.now();
+  const duration = 520;
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - (1 - t) ** 3;
+    el.textContent = fmt(Math.abs(from + (value - from) * eased));
+    if (t < 1) heroTween = requestAnimationFrame(step);
+  };
+  heroTween = requestAnimationFrame(step);
 }
 
 function setDelta(text, tone = '') {
@@ -149,13 +355,14 @@ function setDelta(text, tone = '') {
 function heroDefault() {
   const s = monthSummary(state, view);
   const B = s.budget.amount;
-  setHero(s.remaining < 0 ? 'Over budget by' : 'Left after expenses', fmt(Math.abs(s.remaining)), s.remaining < 0);
+  setHeroLabel(s.remaining < 0 ? 'Over budget by' : 'Left after expenses', s.remaining < 0);
+  showHeroValue(s.remaining, true);
   $('#scrubReadout').textContent = '';
 
   if (series && series.mode === 'line') {
     const first = series.points[0];
     const last = series.points[series.points.length - 1];
-    const diff = Math.round((last.value - first.value) * 100) / 100;
+    const diff = round2(last.value - first.value);
     if (Math.abs(diff) < 0.01) {
       setDelta(`No change through ${monthLabel(last.month, true)}`);
     } else {
@@ -164,9 +371,9 @@ function heroDefault() {
     return;
   }
   if (B > 0) {
-    setDelta(`${fmt(s.total)} committed · ${Math.round((s.total / B) * 100)}% of budget`, s.total > B ? 'down' : 'up');
+    setDelta(hidden ? `${fmt(s.committed)} committed` : `${fmt(s.committed)} committed · ${Math.round((s.committed / B) * 100)}% of budget`, s.committed > B ? 'down' : 'up');
   } else {
-    setDelta(s.total ? `${fmt(s.total)} committed, set a budget` : 'Set a budget to get started');
+    setDelta(s.committed ? `${fmt(s.committed)} committed, set a budget` : 'Set a budget to get started');
   }
 }
 
@@ -189,7 +396,7 @@ function buildSeries() {
       marker: view === monthKey() ? new Date().getDate() - 1 : null,
       color: end < 0 ? red : lime,
       zeroLabel: zero,
-      summary: `Money left through ${monthLabel(view)}, from ${fmt(t.start)} down to ${fmt(end)} as payments come due.`,
+      summary: `Money left through ${monthLabel(view)}, from ${fmt(t.start)} down to ${fmt(end)} as payments come due and purchases are logged.`,
     };
   }
 
@@ -211,15 +418,19 @@ function onScrub(i) {
   let detail;
   if (series.mode === 'step') {
     label = `Left on ${p.label}`;
-    const due = p.items;
-    detail = due.length
-      ? due.slice(0, 2).map((e) => `${e.name} −${fmt(e.payment)}`).join(', ') + (due.length > 2 ? ` and ${due.length - 2} more` : '')
-      : 'Nothing due this day';
+    const bits = [
+      ...p.items.map((e) => `${e.name} −${fmt(e.payment)}`),
+      ...(p.buys || []).map((b) => `${b.note || catName(b.cat)} −${fmt(b.amount)}`),
+    ];
+    detail = bits.length ? bits.slice(0, 2).join(', ') + (bits.length > 2 ? ` and ${bits.length - 2} more` : '') : 'Nothing due this day';
   } else {
     label = `Left in ${monthLabel(p.month)}`;
-    detail = `${fmt(p.total)} in expenses, ${fmt(p.budget)} budget`;
+    detail = `${fmt(p.total)} in bills, ${fmt(p.budget)} budget`;
   }
-  setHero(label, fmt(p.value), p.value < 0);
+  cancelAnimationFrame(heroTween);
+  heroShown = p.value;
+  setHeroLabel(label, p.value < 0);
+  $('#remaining').textContent = fmt(p.value);
   setDelta(detail);
   $('#scrubReadout').textContent = `${label}: ${fmt(p.value)}. ${detail}.`;
 }
@@ -229,10 +440,15 @@ const chartHandlers = { onScrub, onEnd: heroDefault };
 function renderChartArea() {
   series = buildSeries();
   heroDefault();
-  renderChart($('#chart'), series, chartHandlers);
   const range = state.settings.chartRange || '1M';
+  const key = `${view}|${range}`;
+  const animate = key !== lastChartKey && lastChartKey !== '';
+  lastChartKey = key;
+  renderChart($('#chart'), series, chartHandlers, { animate });
   document.querySelectorAll('#ranges button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.range === range)));
 }
+
+/* ---------- render ---------- */
 
 function render() {
   const s = monthSummary(state, view);
@@ -244,53 +460,58 @@ function render() {
   label.setAttribute('aria-label', `${monthLabel(view)}${isCurrent ? '' : ', tap to jump to this month'}`);
 
   $('#setup').hidden = Object.keys(state.budgets).length > 0;
+  $('#hideBtn').setAttribute('aria-pressed', String(hidden));
+  $('#hideBtn').setAttribute('aria-label', hidden ? 'Show amounts' : 'Hide amounts');
+  $('#remaining').title = hidden ? 'Tap to show amounts' : 'Tap to hide amounts';
 
   safely('chart', renderChartArea);
 
   $('#budgetValue').textContent = fmt(s.budget.amount);
   const extras = [];
-  if (s.budget.adjust) extras.push(`${s.budget.adjust > 0 ? '+' : '\u2212'}${fmt(Math.abs(s.budget.adjust))} this month`);
+  if (s.budget.adjust) extras.push(`${s.budget.adjust > 0 ? '+' : '−'}${fmt(Math.abs(s.budget.adjust))} this month`);
   if (s.budget.rewards) extras.push(`+${fmt(s.budget.rewards)} cash back`);
   $('#budgetFrom').textContent = extras.length
     ? extras.join(', ')
     : s.budget.from && s.budget.from !== view ? `Carried over from ${monthLabel(s.budget.from)}` : '';
-  $('#countValue').textContent = s.items.length ? String(s.items.length) : '';
+
+  const planned = state.categories.reduce((t, c) => t + (c.limit > 0 ? c.limit : 0), 0);
+  $('#spentValue').textContent = fmt(s.spent);
+  $('#spentSub').textContent = planned > 0
+    ? `of ${fmt(planned)} planned`
+    : s.purchases.length ? `${s.purchases.length} purchase${s.purchases.length === 1 ? '' : 's'}` : 'Log groceries, gas, eating out';
   $('#dueValue').textContent = fmt(s.due);
   $('#paidValue').textContent = `${fmt(s.paid)} paid so far`;
+  $('#countValue').textContent = s.items.length ? String(s.items.length) : '';
 
-  safely('recommendations', renderRecs);
-  safely('expenses', () => renderList(s));
+  safely('recommendations', () => renderRecs());
+  safely('bills', () => renderList(s));
+  safely('spending', () => renderSpending(s));
+  safely('plan', renderPlan);
+  safely('paychecks', renderPaychecks);
+  safely('goals', renderGoals);
   safely('breakdown', () => renderBreakdown(s));
   safely('settings', renderSettings);
 }
 
-// Draw each part of the page on its own, so one failure cannot blank everything.
-function safely(name, fn) {
-  try {
-    fn();
-  } catch (err) {
-    console.error(`Funds: could not show ${name}`, err);
-    const box = $('#bootError');
-    if (box && box.hidden) {
-      box.hidden = false;
-      $('#bootErrorDetail').textContent = `Could not show ${name}: ${err && err.message ? err.message : err}`;
-    }
-  }
-}
-
-function renderRecs() {
-  const recs = buildRecommendations(state, view);
-  // The most urgent come first, so the top three are the ones worth seeing.
-  const shown = recsExpanded ? recs : recs.slice(0, 3);
-  $('#recs').innerHTML = shown.map((r) => `
+function recHTML(r) {
+  return `
     <li class="rec ${r.level}">
       <span class="rec-icon">${REC_ICON[r.level]}</span>
       <div><h3>${esc(r.title)}</h3><p>${esc(r.body)}</p></div>
-    </li>`).join('');
-  const more = $('#recsMore');
-  more.hidden = recs.length <= 3;
-  more.textContent = recsExpanded ? 'Show less' : `Show all ${recs.length}`;
+    </li>`;
 }
+
+function renderRecs() {
+  const recs = buildRecommendations(state, view, new Date(), { fmt });
+  $('#recs').innerHTML = recs.map(recHTML).join('');
+  // Home shows the most urgent three; the rest are in Insights.
+  $('#homeRecs').innerHTML = recs.slice(0, 3).map(recHTML).join('');
+  const more = $('#homeRecsMore');
+  more.hidden = recs.length <= 3;
+  more.textContent = `See all ${recs.length} in Insights`;
+}
+
+/* ---------- bill rows ---------- */
 
 // One short subtitle line per row: when it is due and the single most useful detail.
 function metaFor(e, skipped = false, late = false) {
@@ -338,13 +559,14 @@ function upcomingMeta(e) {
   return `<span>Renews ${esc(date)}</span><span>Yearly</span>`;
 }
 
-const monthName = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'long' }); };
-
 // Unpaid and past its due day in the current month. Contributions and transfers are never late.
 function isLate(e, paidMap) {
   return !paidMap[e.id] && view === monthKey() && e.dueDay && !OPTIONAL.includes(e.type)
     && Math.min(e.dueDay, daysInMonth(view)) < new Date().getDate();
 }
+
+const DONE_WORD = { roth: ['Contributed', 'contributed'], savings: ['Transferred', 'transferred'] };
+const doneWord = (e) => (DONE_WORD[e.type] || ['Paid', 'paid']);
 
 // Longer details shown at the top of the edit sheet.
 function detailFor(e) {
@@ -385,6 +607,25 @@ function detailFor(e) {
   return '';
 }
 
+// A list row. With `swipe`, it slides to reveal "Paid" on the left and Edit and Remove on the right.
+function rowHTML({ id, cls = '', left = '', name, meta, amount, swipe = null, rightLabel = 'Paid', label }) {
+  const under = swipe ? `
+        <div class="swipe-under" aria-hidden="true">
+          <span class="swipe-paid">${ICONS.check} ${esc(rightLabel)}</span>
+          <span class="swipe-btns"><button type="button" tabindex="-1" data-swipe-act="edit">Edit</button><button type="button" tabindex="-1" class="swipe-remove" data-swipe-act="remove">Remove</button></span>
+        </div>` : '';
+  return `
+      <li class="item ${cls}" data-id="${esc(id)}"${swipe ? ` data-swipe="${swipe}"` : ''}>${under}
+        <div class="item-row">
+          ${left}
+          <button class="item-main" type="button" data-action="edit" aria-label="${esc(label || `Edit ${name}`)}">
+            <span class="item-text"><span class="item-name">${esc(name)}</span><span class="item-meta">${meta}</span></span>
+            <span class="amt-pill">${amount}</span>
+          </button>
+        </div>
+      </li>`;
+}
+
 function renderList(s) {
   const { sort, paidLast } = state.settings;
   const ordered = sortExpenses(s.items, sort, s.paidMap, paidLast);
@@ -393,6 +634,7 @@ function renderList(s) {
 
   const total = s.items.length + skipped.length;
   $('#empty').hidden = total + s.upcoming.length > 0;
+  $('#swipeHint').hidden = s.items.length === 0 || swipedOnce();
   $('#listTools').hidden = total < 2;
   $('#sortSelect').value = SORTS[sort] ? sort : 'due';
   $('#paidLastBtn').setAttribute('aria-pressed', String(!!paidLast));
@@ -400,88 +642,492 @@ function renderList(s) {
   const counted = ordered.map((e) => {
     const isPaid = !!s.paidMap[e.id];
     const late = isLate(e, s.paidMap);
-    const verb = { roth: ['Mark contributed', 'Mark not contributed'], savings: ['Mark transferred', 'Mark not transferred'] }[e.type] || ['Mark paid', 'Mark unpaid'];
-    return `
-      <li class="item ${isPaid ? 'is-paid' : ''} ${late ? 'is-late' : ''}" data-id="${esc(e.id)}">
-        <button class="check" type="button" data-action="toggle" aria-pressed="${isPaid}" aria-label="${isPaid ? verb[1] : verb[0]}: ${esc(e.name)}">
-          <span>${ICONS.check}</span>
-        </button>
-        <button class="item-main" type="button" data-action="edit" aria-label="Edit ${esc(e.name)}">
-          <span class="item-text"><span class="item-name">${esc(e.name)}</span><span class="item-meta">${metaFor(e, false, late)}</span></span>
-          <span class="amt-pill">${fmt(e.payment)}</span>
-        </button>
-      </li>`;
+    const [done] = doneWord(e);
+    const check = `
+          <button class="check" type="button" data-action="toggle" aria-pressed="${isPaid}" aria-label="${isPaid ? `Mark not ${done.toLowerCase()}` : `Mark ${done.toLowerCase()}`}: ${esc(e.name)}">
+            <span>${ICONS.check}</span>
+          </button>`;
+    return rowHTML({
+      id: e.id,
+      cls: `${isPaid ? 'is-paid' : ''} ${late ? 'is-late' : ''}`,
+      left: check,
+      name: e.name,
+      meta: metaFor(e, false, late),
+      amount: fmt(e.payment),
+      swipe: 'bill',
+      rightLabel: isPaid ? `Not ${done.toLowerCase()}` : done,
+    });
   });
-  const notCounted = skipped.map((e) => `
-      <li class="item is-skipped" data-id="${esc(e.id)}">
-        <button class="check include" type="button" data-action="include" aria-label="Count ${esc(e.name)} in ${esc(monthLabel(view))}">
-          <span>${ICONS.plus}</span>
-        </button>
-        <button class="item-main" type="button" data-action="edit" aria-label="Edit ${esc(e.name)}">
-          <span class="item-text"><span class="item-name">${esc(e.name)}</span><span class="item-meta">${metaFor(e, true)}</span></span>
-          <span class="amt-pill">${fmt(e.payment)}</span>
-        </button>
-      </li>`);
+  const notCounted = skipped.map((e) => rowHTML({
+    id: e.id,
+    cls: 'is-skipped',
+    left: `
+          <button class="check include" type="button" data-action="include" aria-label="Count ${esc(e.name)} in ${esc(monthLabel(view))}">
+            <span>${ICONS.plus}</span>
+          </button>`,
+    name: e.name,
+    meta: metaFor(e, true),
+    amount: fmt(e.payment),
+    swipe: 'skip',
+  }));
   // Yearly subscriptions that renew in other months, behind a toggle.
   const yearly = [];
   if (s.upcoming.length) {
     const n = s.upcoming.length;
     yearly.push(`<li class="list-toggle"><button type="button" data-action="toggle-yearly" aria-expanded="${showYearly}"><span>${n} yearly subscription${n === 1 ? ' renews' : 's renew'} in other months</span>${ICONS.down}</button></li>`);
     if (showYearly) {
-      yearly.push(...s.upcoming.map((e) => `
-      <li class="item is-upcoming" data-id="${esc(e.id)}">
-        <span class="slot-icon">${ICONS.calendar}</span>
-        <button class="item-main" type="button" data-action="edit" aria-label="Edit ${esc(e.name)}">
-          <span class="item-text"><span class="item-name">${esc(e.name)}</span><span class="item-meta">${upcomingMeta(e)}</span></span>
-          <span class="amt-pill">${fmt(e.payment)}</span>
-        </button>
-      </li>`));
+      yearly.push(...s.upcoming.map((e) => rowHTML({
+        id: e.id,
+        cls: 'is-upcoming',
+        left: `<span class="slot-icon">${ICONS.calendar}</span>`,
+        name: e.name,
+        meta: upcomingMeta(e),
+        amount: fmt(e.payment),
+        swipe: 'skip',
+      })));
     }
   }
   $('#list').innerHTML = [...counted, ...notCounted, ...yearly].join('');
 }
 
+// Toggle paid for the month being viewed. In the current month this also updates the balance:
+// a card or loan goes down by the payment minus a month of interest; savings go up.
+function togglePaid(id, { announce = false } = {}) {
+  const e = state.expenses.find((x) => x.id === id);
+  if (!e) return;
+  const before = JSON.stringify(state);
+  const map = (state.paid[view] ||= {});
+  let balance = null;
+  if (map[id]) {
+    const rec = map[id];
+    if (isObj(rec) && typeof rec.delta === 'number' && e.balance != null) {
+      e.balance = Math.max(0, round2(Number(e.balance) - rec.delta));
+      balance = e.balance;
+    }
+    delete map[id];
+  } else {
+    let rec = true;
+    if (view === monthKey()) {
+      const next = balanceAfterPaid(e);
+      if (next != null) {
+        rec = { delta: round2(next - Number(e.balance)) };
+        e.balance = next;
+        balance = next;
+      }
+    }
+    map[id] = rec;
+  }
+  save();
+  render();
+  if (announce || balance != null) {
+    const [, done] = doneWord(e);
+    const what = map[id] ? `${e.name} marked ${done}` : `${e.name} marked not ${done}`;
+    toast(`${what}${balance != null ? `. Balance ${fmt(balance)}` : ''}`, {
+      label: 'Undo',
+      run: () => {
+        state = normalize(JSON.parse(before));
+        save();
+        render();
+      },
+    });
+  }
+}
+
+function removeExpense(id) {
+  const e = state.expenses.find((x) => x.id === id);
+  if (!e) return;
+  const startedEarlier = monthDiff(e.start, view) > 0;
+  withUndo(startedEarlier ? `${e.name} removed from ${monthLabel(view)} on` : `${e.name} removed`, () => {
+    if (startedEarlier) {
+      state.expenses = state.expenses.map((x) => (x.id === e.id ? { ...x, end: addMonths(view, -1) } : x));
+      for (const [m, map] of Object.entries(state.paid)) {
+        if (monthDiff(view, m) >= 0) delete map[e.id];
+      }
+    } else {
+      state.expenses = state.expenses.filter((x) => x.id !== e.id);
+      for (const map of Object.values(state.paid)) delete map[e.id];
+    }
+  });
+}
+
+$('#list').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-action]');
+  if (!btn) return;
+  if (btn.dataset.action === 'toggle-yearly') {
+    showYearly = !showYearly;
+    render();
+    return;
+  }
+  const id = btn.closest('.item').dataset.id;
+  if (btn.dataset.action === 'edit') return openExpense(id);
+  if (btn.dataset.action === 'include') {
+    const e = state.expenses.find((x) => x.id === id);
+    if (!e) return;
+    e.skip = (e.skip || []).filter((k) => k !== view);
+    save();
+    render();
+    toast(`${e.name} counted in ${monthLabel(view)}`);
+    return;
+  }
+  togglePaid(id);
+});
+
+// The swipe hint goes away once a swipe has been used.
+const swipedOnce = () => { try { return localStorage.getItem('funds:swiped') === '1'; } catch { return false; } };
+const markSwiped = () => { try { localStorage.setItem('funds:swiped', '1'); } catch { /* private mode */ } };
+
+enableSwipe($('#list'), {
+  onRight: (id) => { markSwiped(); togglePaid(id, { announce: true }); },
+  onEdit: (id) => { markSwiped(); openExpense(id); },
+  onRemove: (id) => { markSwiped(); removeExpense(id); },
+});
+
+/* ---------- breakdown ---------- */
+
 function renderBreakdown(s) {
   const totals = {};
   for (const e of s.items) totals[e.type] = (totals[e.type] || 0) + e.payment;
+  if (s.spent > 0) totals.spending = s.spent;
   const rows = Object.entries(totals).sort((a, b) => b[1] - a[1]);
   $('#breakdownSection').hidden = rows.length === 0;
   if (!rows.length) return;
-  const base = Math.max(s.budget.amount, s.total) || 1;
+  const base = Math.max(s.budget.amount, s.committed) || 1;
   const share = (amt) => {
-    if (!(s.budget.amount > 0)) return '';
+    if (!(s.budget.amount > 0) || hidden) return '';
     const p = (amt / s.budget.amount) * 100;
     return ` · ${p > 0 && p < 1 ? '<1' : Math.round(p)}%`;
   };
+  const labelOf = (type) => (type === 'spending' ? 'Everyday spending' : TYPES[type].label);
   $('#breakdown').innerHTML = rows.map(([type, amt]) => `
     <li>
-      <button class="brk-row" type="button" data-type="${type}" aria-label="${esc(TYPES[type].label)}, ${fmt(amt)}. Show these expenses">
-        <span class="brk-top"><span class="brk-name">${esc(TYPES[type].label)}</span><span class="brk-right"><span class="brk-amt">${fmt(amt)}${esc(share(amt))}</span>${ICONS.chev}</span></span>
+      <button class="brk-row" type="button" data-type="${type}" aria-label="${esc(labelOf(type))}, ${fmt(amt)}. Show these expenses">
+        <span class="brk-top"><span class="brk-name">${esc(labelOf(type))}</span><span class="brk-right"><span class="brk-amt">${fmt(amt)}${esc(share(amt))}</span>${ICONS.chev}</span></span>
         <span class="brk-bar"><span style="width:${(amt / base) * 100}%"></span></span>
       </button>
     </li>`).join('');
 }
 
-function renderSettings() {
-  const { strategy, currency, lastExport } = state.settings;
-  document.querySelectorAll('input[name="strategy"]').forEach((r) => { r.checked = r.value === strategy; });
-  $('#strategyHelp').textContent = strategy === 'snowball'
-    ? 'Snowball: pay off the smallest balance first for quick wins.'
-    : 'Avalanche: pay off the highest APR first to pay the least interest.';
-  $('#currency').value = currency;
-  const limitInput = $('#rothLimit');
-  const year = Number(view.slice(0, 4));
-  limitInput.placeholder = `IRS limit for ${year}: ${fmt(rothLimit(year))}`;
-  if (document.activeElement !== limitInput) limitInput.value = state.settings.rothLimit ?? '';
-  $('#lastBackup').textContent = lastExport
-    ? `Last backup ${new Date(lastExport).toLocaleDateString()}.`
-    : 'No backup yet.';
+const typeDialog = $('#typeDialog');
+
+function openType(type) {
+  if (type === 'spending') {
+    showTab('expenses', { sub: 'spending' });
+    return;
+  }
+  const s = monthSummary(state, view);
+  const items = sortExpenses(s.items.filter((e) => e.type === type), 'amount-desc');
+  const upcoming = s.upcoming.filter((e) => e.type === type);
+  const total = items.reduce((t, e) => t + e.payment, 0);
+  let summary = `${fmt(total)} in ${monthLabel(view)}`;
+  if (s.budget.amount > 0 && !hidden) {
+    const p = (total / s.budget.amount) * 100;
+    summary += `, ${p > 0 && p < 1 ? 'under 1' : Math.round(p)}% of your budget`;
+  }
+  summary += '.';
+  if (type === 'subscription') {
+    const perYear = items.filter((e) => !isYearly(e)).reduce((t, e) => t + e.payment, 0) * 12
+      + [...items, ...upcoming].filter(isYearly).reduce((t, e) => t + e.payment, 0);
+    summary += ` About ${fmt(perYear)} a year, counting yearly plans.`;
+  }
+  $('#typeTitle').textContent = TYPES[type].label;
+  $('#typeSummary').textContent = summary;
+  $('#typeList').innerHTML = [
+    ...items.map((e) => {
+      const late = isLate(e, s.paidMap);
+      return rowHTML({ id: e.id, cls: `${s.paidMap[e.id] ? 'is-paid' : ''} ${late ? 'is-late' : ''}`, name: e.name, meta: metaFor(e, false, late), amount: fmt(e.payment) });
+    }),
+    ...upcoming.map((e) => rowHTML({ id: e.id, cls: 'is-upcoming', name: e.name, meta: upcomingMeta(e), amount: fmt(e.payment) })),
+  ].join('');
+  typeDialog.showModal();
 }
 
-/* ---------- expense dialog ---------- */
+$('#breakdown').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-type]');
+  if (btn) openType(btn.dataset.type);
+});
+
+$('#typeList').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('.item');
+  if (!btn) return;
+  closeDialog(typeDialog);
+  openExpense(btn.dataset.id);
+});
+
+/* ---------- everyday spending ---------- */
+
+const catOf = (id) => state.categories.find((c) => c.id === id);
+const catName = (id) => (catOf(id) || catOf('other') || state.categories[state.categories.length - 1] || { name: 'Other' }).name;
+
+function renderSpending(s) {
+  const cats = categorySummary(state, view);
+  const planned = cats.reduce((t, c) => t + (c.limit > 0 ? c.limit : 0), 0);
+  $('#spendTotal').innerHTML = `<strong>${esc(fmt(s.spent))}</strong> spent in ${esc(monthName(view))}${planned > 0 ? ` of ${esc(fmt(planned))} planned` : ''}`;
+  const maxSpent = Math.max(1, ...cats.map((c) => c.spent));
+  $('#catList').innerHTML = cats.map((c) => {
+    const over = c.limit > 0 && c.spent > c.limit;
+    const width = c.limit > 0 ? Math.min(100, (c.spent / c.limit) * 100) : (c.spent / maxSpent) * 100;
+    const amount = c.limit > 0 ? `${fmt(c.spent)} of ${fmt(c.limit)}` : fmt(c.spent);
+    return `
+      <li>
+        <button class="cat-row" type="button" data-cat="${esc(c.id)}" aria-label="${esc(c.name)}: ${esc(amount)}. Edit category">
+          <span class="brk-top"><span class="brk-name">${esc(c.name)}</span><span class="brk-right"><span class="brk-amt cat-amt ${over ? 'over' : ''}">${esc(amount)}</span>${ICONS.chev}</span></span>
+          <span class="brk-bar"><span class="${over ? 'over' : ''}" style="width:${width}%"></span></span>
+        </button>
+      </li>`;
+  }).join('');
+  $('#buyList').innerHTML = s.purchases.map(buyRow).join('');
+  $('#buyEmpty').hidden = s.purchases.length > 0;
+  $('#buyEmpty').textContent = `No purchases logged in ${monthName(view)} yet. Tap Log to add one.`;
+}
+
+function buyRow(p) {
+  return rowHTML({
+    id: p.id,
+    cls: 'is-buy',
+    left: `<span class="slot-icon">${ICONS.bag}</span>`,
+    name: p.note || catName(p.cat),
+    meta: `<span>${esc(catName(p.cat))}</span><span>${esc(shortDate(p.date))}</span>`,
+    amount: fmt(p.amount),
+    swipe: 'buy',
+    label: `Edit purchase: ${p.note || catName(p.cat)}`,
+  });
+}
+
+function removePurchase(id) {
+  const p = state.purchases.find((x) => x.id === id);
+  if (!p) return;
+  withUndo(`Removed ${fmt(p.amount)} ${p.note ? `for ${p.note}` : `from ${catName(p.cat)}`}`, () => {
+    state.purchases = state.purchases.filter((x) => x.id !== id);
+  });
+}
+
+$('#buyList').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-action="edit"]');
+  if (btn) openPad('buy', { id: btn.closest('.item').dataset.id });
+});
+
+enableSwipe($('#buyList'), {
+  onEdit: (id) => openPad('buy', { id }),
+  onRemove: (id) => removePurchase(id),
+});
+
+/* ---------- categories ---------- */
+
+const catDialog = $('#catDialog');
+const catForm = $('#catForm');
+let editingCat = null;
+
+function openCategory(id = null) {
+  editingCat = id;
+  const c = id ? catOf(id) : null;
+  catForm.reset();
+  $('#catError').textContent = '';
+  $('#catTitle').textContent = c ? c.name : 'New category';
+  catForm.elements.name.value = c ? c.name : '';
+  catForm.elements.limit.value = c?.limit ?? '';
+  $('#catDelete').hidden = !c || state.categories.length <= 1;
+  const buys = c ? monthSummary(state, view).purchases.filter((p) => (catOf(p.cat) ? p.cat : 'other') === c.id) : [];
+  $('#catDetail').textContent = c
+    ? `${fmt(buys.reduce((t, p) => t + p.amount, 0))} spent in ${monthName(view)} across ${buys.length} purchase${buys.length === 1 ? '' : 's'}.`
+    : 'Group purchases however you like, and set a monthly limit to get a heads-up before you go over.';
+  $('#catBuys').innerHTML = buys.map((p) => rowHTML({
+    id: p.id,
+    cls: 'is-buy',
+    name: p.note || c.name,
+    meta: `<span>${esc(shortDate(p.date))}</span>`,
+    amount: fmt(p.amount),
+    label: `Edit purchase: ${p.note || c.name}`,
+  })).join('');
+  catDialog.showModal();
+}
+
+catForm.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const name = catForm.elements.name.value.trim().slice(0, 24);
+  const limit = parseNumber(catForm.elements.limit.value);
+  if (!name) {
+    $('#catError').textContent = 'Give the category a name.';
+    return;
+  }
+  if (limit != null && limit < 0) {
+    $('#catError').textContent = 'The limit cannot be negative.';
+    return;
+  }
+  if (state.categories.some((c) => c.id !== editingCat && c.name.toLowerCase() === name.toLowerCase())) {
+    $('#catError').textContent = 'There is already a category with that name.';
+    return;
+  }
+  if (editingCat) {
+    state.categories = state.categories.map((c) => (c.id === editingCat ? { ...c, name, limit: limit > 0 ? limit : null } : c));
+  } else {
+    state.categories.push({ id: uid(), name, limit: limit > 0 ? limit : null });
+  }
+  save();
+  closeDialog(catDialog);
+  render();
+  toast(editingCat ? 'Category saved' : `Added ${name}`);
+});
+
+$('#catDelete').addEventListener('click', () => {
+  const c = catOf(editingCat);
+  if (!c || state.categories.length <= 1) return;
+  closeDialog(catDialog);
+  withUndo(`Removed ${c.name}. Its purchases moved to ${c.id === 'other' ? state.categories.find((x) => x.id !== c.id).name : catName('other')}`, () => {
+    state.categories = state.categories.filter((x) => x.id !== c.id);
+    const fallback = (catOf('other') || state.categories[0]).id;
+    state.purchases = state.purchases.map((p) => (p.cat === c.id ? { ...p, cat: fallback } : p));
+  });
+});
+
+$('#catBuys').addEventListener('click', (ev) => {
+  const li = ev.target.closest('.item');
+  if (!li) return;
+  closeDialog(catDialog);
+  openPad('buy', { id: li.dataset.id });
+});
+
+$('#catList').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-cat]');
+  if (btn) openCategory(btn.dataset.cat);
+});
+$('#addCat').addEventListener('click', () => openCategory());
+
+/* ---------- keypad sheet: log a purchase or change the budget ---------- */
+
+const padDialog = $('#padDialog');
+const pad = createKeypad($('#keypad'), () => updatePad());
+let padMode = { kind: 'buy', id: null };
+let padCat = null;
+
+function defaultBuyDate() {
+  if (view === monthKey()) return todayISO();
+  return `${view}-01`;
+}
+
+function renderPadCats() {
+  $('#padCats').innerHTML = state.categories.map((c) => `<button type="button" role="radio" data-cat="${esc(c.id)}" aria-checked="${c.id === padCat}">${esc(c.name)}</button>`).join('');
+}
+
+function updatePad() {
+  const buf = pad.text();
+  const amount = $('#padAmount');
+  amount.textContent = padDisplay(buf, state.settings.currency);
+  amount.classList.toggle('is-empty', !buf);
+  if (padMode.kind === 'adjust') {
+    const sub = document.querySelector('input[name="padSign"]:checked').value === 'sub';
+    $('#padTitle').textContent = sub ? `Subtract from ${monthName(view)}` : `Add to ${monthName(view)}`;
+    $('#padSave').textContent = sub ? `Subtract from ${monthName(view)}` : `Add to ${monthName(view)}`;
+  } else {
+    $('#padSave').textContent = padMode.id ? 'Save' : 'Log purchase';
+  }
+}
+
+function openPad(kind, opts = {}) {
+  padMode = { kind, id: opts.id || null };
+  $('#padError').textContent = '';
+  const isBuy = kind === 'buy';
+  $('#padSign').hidden = isBuy;
+  $('#padCats').hidden = !isBuy;
+  $('#padDate').hidden = !isBuy;
+  $('#padToBill').hidden = !isBuy || !!opts.id;
+  $('#padDelete').hidden = !opts.id;
+  if (isBuy) {
+    const p = opts.id ? state.purchases.find((x) => x.id === opts.id) : null;
+    $('#padTitle').textContent = p ? 'Edit purchase' : 'Log purchase';
+    const wanted = p ? p.cat : state.settings.lastCat;
+    padCat = catOf(wanted) ? wanted : state.categories[0].id;
+    renderPadCats();
+    $('#padNote').value = p ? p.note || '' : '';
+    $('#padNote').placeholder = 'Note (optional), like Trader Joe\'s';
+    $('#padDate').value = p ? p.date : defaultBuyDate();
+    pad.set(p ? p.amount : 0);
+  } else {
+    document.querySelector(`input[name="padSign"][value="${opts.sign === 'sub' ? 'sub' : 'add'}"]`).checked = true;
+    $('#padNote').value = '';
+    $('#padNote').placeholder = 'Note (optional), like Bonus';
+    pad.set(0);
+  }
+  updatePad();
+  padDialog.showModal();
+}
+
+$('#padCats').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-cat]');
+  if (!btn) return;
+  padCat = btn.dataset.cat;
+  renderPadCats();
+});
+
+$('#padSign').addEventListener('change', updatePad);
+
+// Typing on a keyboard works too, except while writing the note or picking a date.
+padDialog.addEventListener('keydown', (ev) => {
+  if (ev.target.matches('input, textarea, select')) {
+    if (ev.key === 'Enter' && ev.target.id === 'padNote') {
+      ev.preventDefault();
+      $('#padSave').click();
+    }
+    return;
+  }
+  if (/^\d$/.test(ev.key)) pad.press(ev.key);
+  else if (ev.key === '.' || ev.key === ',') pad.press('.');
+  else if (ev.key === 'Backspace') pad.press('back');
+  else if (ev.key === 'Enter') $('#padSave').click();
+  else return;
+  ev.preventDefault();
+});
+
+$('#padSave').addEventListener('click', () => {
+  const amount = pad.value();
+  if (!(amount > 0)) {
+    $('#padError').textContent = 'Enter an amount.';
+    return;
+  }
+  const note = $('#padNote').value.trim().slice(0, 40);
+  if (padMode.kind === 'adjust') {
+    const signed = document.querySelector('input[name="padSign"]:checked').value === 'sub' ? -amount : amount;
+    closeDialog(padDialog);
+    withUndo(`${signed > 0 ? 'Added' : 'Subtracted'} ${fmt(amount)} ${signed > 0 ? 'to' : 'from'} ${monthName(view)}`, () => {
+      (state.adjustments[view] ||= []).push({ id: uid(), amount: signed, note });
+    });
+    return;
+  }
+  const date = $('#padDate').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    $('#padError').textContent = 'Pick the date of the purchase.';
+    return;
+  }
+  const editing = padMode.id;
+  closeDialog(padDialog);
+  const elsewhere = date.slice(0, 7) !== view ? ` in ${monthLabel(date.slice(0, 7))}` : '';
+  withUndo(editing ? 'Purchase saved' : `Logged ${fmt(amount)} for ${catName(padCat)}${elsewhere}`, () => {
+    state.settings.lastCat = padCat;
+    if (editing) {
+      state.purchases = state.purchases.map((p) => (p.id === editing ? { ...p, amount, cat: padCat, note, date } : p));
+    } else {
+      state.purchases.push({ id: uid(), amount, cat: padCat, note, date, at: Date.now() });
+    }
+  });
+});
+
+$('#padDelete').addEventListener('click', () => {
+  const id = padMode.id;
+  closeDialog(padDialog);
+  removePurchase(id);
+});
+
+$('#padToBill').addEventListener('click', () => {
+  closeDialog(padDialog);
+  openExpense();
+});
+
+$('#logBtn').addEventListener('click', () => openPad('buy'));
+
+/* ---------- bill form ---------- */
 
 const expenseDialog = $('#expenseDialog');
 const expenseForm = $('#expenseForm');
+let typeTouched = false;
 
 $('#renewMonth').innerHTML = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${esc(new Date(2000, i, 1).toLocaleDateString(undefined, { month: 'long' }))}</option>`).join('');
 
@@ -502,6 +1148,9 @@ function syncTypeFields() {
     : { roth: 'Contribution day', savings: 'Transfer day' }[type] || 'Due day';
   $('#balanceLabel').textContent = type === 'savings' ? 'Balance' : 'Current balance';
   $('#rateLabel').textContent = type === 'savings' ? 'APY %' : 'APR %';
+  $('#balanceHint').textContent = type === 'savings'
+    ? 'Marking the transfer done adds it, plus a month of interest, to the balance.'
+    : 'Marking it paid takes the payment, minus a month of interest, off the balance.';
   expenseForm.elements.payment.placeholder = { credit: 'Minimum or planned', savings: '0 if none' }[type] || '0.00';
   expenseForm.elements.apr.placeholder = type === 'savings' ? '3.6' : '24.99';
   const earns = type === 'credit' && parseNumber(expenseForm.elements.cashback.value) > 0;
@@ -516,15 +1165,24 @@ function syncIncludeFields() {
     : `Payments left, starting ${monthLabel(addMonths(view, 1))}`;
 }
 
+// Suggestions under the name, and the type filled in for known names.
+function renderSuggestions() {
+  const list = editingId ? [] : suggestNames(expenseForm.elements.name.value)
+    .filter((x) => !state.expenses.some((e) => e.name.toLowerCase() === x.name.toLowerCase()));
+  $('#nameSuggest').innerHTML = list.map((x) => `<button type="button" data-name="${esc(x.name)}" data-type="${x.type}">${esc(x.name)} <span>${esc(TYPES[x.type].label)}</span></button>`).join('');
+}
+
 function openExpense(id = null) {
   editingId = id;
+  typeTouched = false;
   const e = id ? state.expenses.find((x) => x.id === id) : null;
   const f = expenseForm.elements;
   expenseForm.reset();
   $('#formError').textContent = '';
+  $('#nameSuggest').innerHTML = '';
   expenseForm.querySelectorAll('[aria-invalid]').forEach((el) => el.removeAttribute('aria-invalid'));
 
-  $('#expenseTitle').textContent = e ? 'Edit expense' : 'Add expense';
+  $('#expenseTitle').textContent = e ? 'Edit bill' : 'Add bill';
   $('#expenseDetail').textContent = e ? detailFor(e) : '';
   $('#removeBtn').hidden = !e;
   f.type.value = e ? e.type : 'credit';
@@ -556,10 +1214,6 @@ function openExpense(id = null) {
   if (!e && matchMedia('(pointer: fine)').matches) f.name.focus();
 }
 
-function closeDialog(d) {
-  if (d.open) d.close();
-}
-
 function fail(input, msg) {
   $('#formError').textContent = msg;
   input.setAttribute('aria-invalid', 'true');
@@ -568,11 +1222,34 @@ function fail(input, msg) {
 
 expenseForm.addEventListener('input', (ev) => {
   if (ev.target.name === 'cashback') syncTypeFields();
+  if (ev.target.name === 'name') {
+    renderSuggestions();
+    if (!editingId && !typeTouched) {
+      const guess = guessType(ev.target.value);
+      if (guess && guess !== expenseForm.elements.type.value) {
+        expenseForm.elements.type.value = guess;
+        syncTypeFields();
+      }
+    }
+  }
 });
 
 expenseForm.addEventListener('change', (ev) => {
+  if (ev.target.name === 'type') typeTouched = true;
   if (ev.target.name === 'type' || ev.target.name === 'billing') syncTypeFields();
   if (ev.target.name === 'includeMonth') syncIncludeFields();
+});
+
+$('#nameSuggest').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-name]');
+  if (!btn) return;
+  const f = expenseForm.elements;
+  f.name.value = btn.dataset.name;
+  f.type.value = btn.dataset.type;
+  typeTouched = true;
+  $('#nameSuggest').innerHTML = '';
+  syncTypeFields();
+  f.payment.focus();
 });
 
 expenseForm.addEventListener('submit', (ev) => {
@@ -585,7 +1262,7 @@ expenseForm.addEventListener('submit', (ev) => {
   const payment = parseNumber(f.payment.value);
   const dueRaw = parseInt(f.dueDay.value, 10);
 
-  if (!name) return fail(f.name, 'Give this expense a name.');
+  if (!name) return fail(f.name, 'Give this bill a name.');
   // A savings account can be tracked for its balance alone, so its transfer may be zero.
   if (type === 'savings' ? payment != null && payment < 0 : !(payment > 0)) {
     return fail(f.payment, type === 'savings' ? 'Enter a transfer of zero or more.' : 'Enter an amount greater than zero.');
@@ -689,35 +1366,15 @@ expenseForm.addEventListener('submit', (ev) => {
 });
 
 $('#removeBtn').addEventListener('click', () => {
-  const e = state.expenses.find((x) => x.id === editingId);
-  if (!e) return;
-  const startedEarlier = monthDiff(e.start, view) > 0;
-  const msg = startedEarlier
-    ? `Remove ${e.name} from ${monthLabel(view)} onward? Earlier months keep it in their history.`
-    : `Delete ${e.name}?`;
-  if (!confirm(msg)) return;
-
-  if (startedEarlier) {
-    state.expenses = state.expenses.map((x) => (x.id === e.id ? { ...x, end: addMonths(view, -1) } : x));
-    for (const [m, map] of Object.entries(state.paid)) {
-      if (monthDiff(view, m) >= 0) delete map[e.id];
-    }
-  } else {
-    state.expenses = state.expenses.filter((x) => x.id !== e.id);
-    for (const map of Object.values(state.paid)) delete map[e.id];
-  }
-  save();
+  const id = editingId;
   closeDialog(expenseDialog);
-  render();
-  toast(`Removed ${e.name}`);
+  removeExpense(id);
 });
 
-/* ---------- budget dialog ---------- */
+/* ---------- budget sheet ---------- */
 
 const budgetDialog = $('#budgetDialog');
 const budgetForm = $('#budgetForm');
-
-const adjustForm = $('#adjustForm');
 
 function renderBudgetSheet() {
   const s = monthSummary(state, view);
@@ -725,66 +1382,36 @@ function renderBudgetSheet() {
   $('#budgetTitle').textContent = `${name} budget`;
   $('#budgetTotal').textContent = fmt(s.budget.amount);
   let breakdown = `${fmt(s.budget.base)} monthly budget`;
-  if (s.budget.adjust) breakdown += ` ${s.budget.adjust > 0 ? '+' : '\u2212'} ${fmt(Math.abs(s.budget.adjust))} for ${name}`;
+  if (s.budget.adjust) breakdown += ` ${s.budget.adjust > 0 ? '+' : '−'} ${fmt(Math.abs(s.budget.adjust))} for ${name}`;
   if (s.budget.rewards) breakdown += ` + ${fmt(s.budget.rewards)} cash back`;
   $('#budgetBreak').textContent = s.budget.adjust || s.budget.rewards
     ? breakdown
     : s.budget.from && s.budget.from !== view ? `Monthly budget, carried over from ${monthLabel(s.budget.from)}` : 'Monthly budget';
-  $('#adjustLabel').textContent = `Change ${name} only`;
-  $('#adjustSubmit').textContent = adjustForm.elements.sign.value === 'sub' ? `Subtract from ${name}` : `Add to ${name}`;
   $('#adjList').innerHTML = adjustmentsFor(state, view).map((a) => `
     <li>
-      <span class="adj-amt ${a.amount >= 0 ? 'up' : 'down'}">${a.amount >= 0 ? '+' : '\u2212'}${fmt(Math.abs(a.amount))}</span>
+      <span class="adj-amt ${a.amount >= 0 ? 'up' : 'down'}">${a.amount >= 0 ? '+' : '−'}${fmt(Math.abs(a.amount))}</span>
       <span class="adj-note">${esc(a.note || (a.amount >= 0 ? 'Added' : 'Subtracted'))}</span>
       <button class="icon-btn" type="button" data-adj="${esc(a.id)}" aria-label="Remove this change"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </li>`).join('');
 }
 
-// sign: 'add' or 'sub' when opened from the quick + and - buttons.
-function openBudget(sign = null) {
-  adjustForm.reset();
+function openBudget() {
   budgetForm.reset();
   $('#budgetError').textContent = '';
-  $('#adjustError').textContent = '';
-  if (sign === 'add' || sign === 'sub') adjustForm.elements.sign.value = sign;
   budgetForm.elements.budget.value = monthSummary(state, view).budget.base || '';
   renderBudgetSheet();
   budgetDialog.showModal();
-  if (sign) adjustForm.elements.amount.focus();
 }
-
-adjustForm.addEventListener('change', (ev) => {
-  if (ev.target.name === 'sign') renderBudgetSheet();
-});
-
-adjustForm.addEventListener('submit', (ev) => {
-  ev.preventDefault();
-  const f = adjustForm.elements;
-  const amount = parseNumber(f.amount.value);
-  if (!(amount > 0)) {
-    $('#adjustError').textContent = 'Enter an amount greater than zero.';
-    f.amount.setAttribute('aria-invalid', 'true');
-    f.amount.focus();
-    return;
-  }
-  const signed = f.sign.value === 'sub' ? -amount : amount;
-  (state.adjustments[view] ||= []).push({ id: uid(), amount: signed, note: f.note.value.trim().slice(0, 40) });
-  save();
-  closeDialog(budgetDialog);
-  render();
-  toast(`${signed > 0 ? 'Added' : 'Subtracted'} ${fmt(amount)} ${signed > 0 ? 'to' : 'from'} ${monthName(view)}`);
-});
 
 $('#adjList').addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-adj]');
   if (!btn) return;
-  const left = adjustmentsFor(state, view).filter((a) => a.id !== btn.dataset.adj);
-  if (left.length) state.adjustments[view] = left;
-  else delete state.adjustments[view];
-  save();
-  render();
+  withUndo('Change removed', () => {
+    const left = adjustmentsFor(state, view).filter((a) => a.id !== btn.dataset.adj);
+    if (left.length) state.adjustments[view] = left;
+    else delete state.adjustments[view];
+  });
   renderBudgetSheet();
-  toast('Change removed');
 });
 
 function setBudget(value) {
@@ -817,10 +1444,364 @@ $('#setupForm').addEventListener('submit', (ev) => {
     return;
   }
   setBudget(v);
-  toast('Budget saved. Now add your expenses.');
+  toast('Budget saved. Now add your bills.');
 });
 
-/* ---------- calendar dialog ---------- */
+$('#editBudget').addEventListener('click', () => openBudget());
+$('#budgetPlus').addEventListener('click', () => openPad('adjust', { sign: 'add' }));
+$('#budgetMinus').addEventListener('click', () => openPad('adjust', { sign: 'sub' }));
+$('#sheetPlus').addEventListener('click', () => { closeDialog(budgetDialog); openPad('adjust', { sign: 'add' }); });
+$('#sheetMinus').addEventListener('click', () => { closeDialog(budgetDialog); openPad('adjust', { sign: 'sub' }); });
+$('#spentRow').addEventListener('click', () => showTab('expenses', { sub: 'spending' }));
+$('#dueRow').addEventListener('click', () => showTab('expenses', { sub: 'bills' }));
+$('#homeRecsMore').addEventListener('click', () => showTab('insights'));
+
+/* ---------- debt-free plan ---------- */
+
+let planSeries = null;
+let lastPlanKey = '';
+
+function planHandlersFor(plan) {
+  return {
+    onScrub: (i) => {
+      const p = planSeries.points[i];
+      $('#planBig').textContent = p.start ? `${fmt(p.value)} owed now` : `${fmt(p.value)} left after ${monthLabel(p.month, true)}`;
+      $('#planReadout').textContent = $('#planBig').textContent;
+    },
+    onEnd: () => { $('#planBig').textContent = `Debt-free by ${monthLabel(plan.debtFree)}`; },
+  };
+}
+
+function renderPlan() {
+  const now = monthKey();
+  const plan = debtPlan(state.expenses, {
+    strategy: state.settings.strategy,
+    extra: state.settings.planExtra || 0,
+    start: now,
+    paidNow: state.paid[now] || {},
+  });
+  const chart = $('#planChart');
+  const extraInput = $('#planExtra');
+  if (document.activeElement !== extraInput) extraInput.value = state.settings.planExtra || '';
+  if (!plan) {
+    $('#planBig').textContent = 'No debt to plan';
+    $('#planSub').textContent = 'Add a credit card or loan with its balance to see the month you will be debt-free.';
+    chart.hidden = true;
+    $('#planExtraBox').hidden = true;
+    $('#planOrder').innerHTML = '';
+    return;
+  }
+  $('#planExtraBox').hidden = false;
+  const strategy = state.settings.strategy === 'snowball' ? 'snowball' : 'avalanche';
+  const debts = state.expenses.filter((e) => HAS_BALANCE.includes(e.type) && e.balance > 0 && e.payment > 0).length;
+  if (!plan.debtFree) {
+    $('#planBig').textContent = 'Payments do not cover the interest';
+    $('#planSub').textContent = `${fmt(plan.monthly)} a month is not enough to shrink ${fmt(plan.total)} of debt. Raise a payment or add extra below.`;
+    chart.hidden = true;
+    $('#planSave').textContent = '';
+    $('#planOrder').innerHTML = '';
+    return;
+  }
+  $('#planBig').textContent = `Debt-free by ${monthLabel(plan.debtFree)}`;
+  $('#planSub').textContent = `${fmt(plan.total)} across ${debts} debt${debts === 1 ? '' : 's'} · ${duration(plan.months)} · about ${fmt(plan.interest)} in interest · ${strategy}`;
+  if (plan.baseline && isFinite(plan.baseline.months)) {
+    const months = plan.baseline.months - plan.months;
+    const saved = plan.baseline.interest - plan.interest;
+    $('#planSave').textContent = months > 0 || saved >= 1
+      ? `Saves about ${fmt(saved)} in interest and ${duration(months)} compared with only the regular payments.`
+      : '';
+  } else {
+    $('#planSave').textContent = '';
+  }
+  chart.hidden = false;
+  planSeries = {
+    mode: 'line',
+    dots: plan.timeline.length <= 14,
+    points: plan.timeline.map((p) => ({ ...p, label: p.start ? 'Now' : monthLabel(p.month, true) })),
+    marker: null,
+    color: cssVar('--lime'),
+    zeroLabel: fmtWhole(0),
+    summary: `Total debt from ${fmt(plan.total)} now to zero by ${monthLabel(plan.debtFree)}.`,
+  };
+  const key = `${plan.debtFree}|${state.settings.planExtra}|${strategy}`;
+  renderChart(chart, planSeries, planHandlersFor(plan), { animate: key !== lastPlanKey && tab === 'insights' });
+  lastPlanKey = key;
+  const order = plan.order.map((o, i) => `
+      <li class="${o.id === plan.target.id ? 'is-target' : ''}">
+        <span class="po-name">${esc(o.name)}<span class="po-sub">${o.id === plan.target.id ? `Extra goes here first, ${strategy === 'snowball' ? 'smallest balance' : 'highest APR'}` : i === 0 ? 'Paid off first by its regular payments' : 'Regular payments, then the extra rolls over'}</span></span>
+        <span class="po-when">${esc(monthLabel(o.month, true))}</span>
+      </li>`);
+  $('#planOrder').innerHTML = order.join('');
+}
+
+$('#planExtra').addEventListener('change', (ev) => {
+  const v = parseNumber(ev.target.value);
+  state.settings.planExtra = v > 0 ? v : 0;
+  save();
+  safely('plan', renderPlan);
+});
+
+/* ---------- paychecks ---------- */
+
+const payDialog = $('#payDialog');
+const payForm = $('#payForm');
+
+function describeSchedule(s) {
+  if (!s) return 'Not set';
+  const money = s.amount > 0 ? `, ${fmt(s.amount)} each` : '';
+  if (s.kind === 'semimonthly') return `Twice a month on the ${s.days.map((d) => ordinal(d)).join(' and ')}${money}`;
+  if (s.kind === 'monthly') return `Monthly on the ${ordinal(s.days[0])}${money}`;
+  const from = s.anchor ? shortDate(s.anchor) : '';
+  return `${s.kind === 'weekly' ? 'Weekly' : 'Every 2 weeks'}, from ${from}${money}`;
+}
+
+function renderPaychecks() {
+  const sch = state.paySchedule;
+  if (!sch) {
+    $('#payBody').innerHTML = `
+      <div class="pay-empty">
+        <p>Set your pay schedule to see which bills each paycheck covers and what is left from each one.</p>
+        <button class="btn small" type="button" data-open-pay>Set pay schedule</button>
+      </div>`;
+    return;
+  }
+  const plan = paycheckPlan(state, view, sch);
+  if (!plan) {
+    $('#payBody').innerHTML = '<div class="pay-empty"><p>No paydays fall in this month with your schedule.</p></div>';
+    return;
+  }
+  const short = (d) => new Date(Number(view.slice(0, 4)), Number(view.slice(5)) - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  $('#payBody').innerHTML = plan.groups.map((g, i) => `
+    <div class="pay-group">
+      <div class="pay-head">
+        <span class="pay-title">Paycheck ${i + 1} · ${esc(short(g.day))}</span>
+        <span class="pay-left ${g.left < 0 ? 'down' : ''}">${g.left < 0 ? 'Short ' : ''}${esc(fmt(Math.abs(g.left)))}${g.left < 0 ? '' : ' left'}</span>
+      </div>
+      <p class="pay-sub">${esc(fmt(g.amount))}${plan.fromBudget ? ' (your budget split evenly)' : ''}, covers ${esc(fmt(g.total))} in bills</p>
+      <ul class="pay-bills">${g.bills.length ? g.bills.map((b) => `
+        <li><span class="${b.early ? 'early' : ''}">${esc(b.e.name)}${b.due ? ` · ${b.early ? `due the ${ordinal(b.due)}, before this payday` : ordinal(b.due)}` : ''}</span><span>${esc(fmt(b.e.payment))}</span></li>`).join('') : '<li><span>No bills due before the next paycheck</span><span></span></li>'}
+      </ul>
+    </div>`).join('');
+}
+
+function syncPayFields() {
+  const kind = payForm.elements.kind.value;
+  payForm.querySelectorAll('[data-pay]').forEach((el) => { el.hidden = !el.dataset.pay.split(' ').includes(kind); });
+}
+
+function openPay() {
+  const s = state.paySchedule;
+  payForm.reset();
+  $('#payError').textContent = '';
+  const f = payForm.elements;
+  f.kind.value = s ? s.kind : 'semimonthly';
+  f.day1.value = s?.kind === 'semimonthly' ? s.days[0] : 1;
+  f.day2.value = s?.kind === 'semimonthly' ? s.days[1] ?? '' : 15;
+  f.dayM.value = s?.kind === 'monthly' ? s.days[0] : 1;
+  f.anchor.value = s?.anchor || todayISO();
+  f.amount.value = s?.amount ?? '';
+  $('#payClear').hidden = !s;
+  syncPayFields();
+  payDialog.showModal();
+}
+
+payForm.addEventListener('change', (ev) => { if (ev.target.name === 'kind') syncPayFields(); });
+
+payForm.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const f = payForm.elements;
+  const kind = f.kind.value;
+  const day = (v) => { const n = parseInt(v, 10); return n >= 1 && n <= 31 ? n : null; };
+  const amount = parseNumber(f.amount.value);
+  if (amount != null && amount < 0) {
+    $('#payError').textContent = 'The paycheck amount cannot be negative.';
+    return;
+  }
+  let schedule;
+  if (kind === 'semimonthly') {
+    const a = day(f.day1.value);
+    const b = day(f.day2.value);
+    if (!a || !b || a === b) {
+      $('#payError').textContent = 'Enter two different paydays between 1 and 31.';
+      return;
+    }
+    schedule = { kind, days: [a, b].sort((x, y) => x - y) };
+  } else if (kind === 'monthly') {
+    const a = day(f.dayM.value);
+    if (!a) {
+      $('#payError').textContent = 'Enter a payday between 1 and 31.';
+      return;
+    }
+    schedule = { kind, days: [a] };
+  } else {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.anchor.value)) {
+      $('#payError').textContent = 'Pick the date of a recent payday.';
+      return;
+    }
+    schedule = { kind, anchor: f.anchor.value };
+  }
+  if (amount > 0) schedule.amount = amount;
+  state.paySchedule = schedule;
+  save();
+  closeDialog(payDialog);
+  render();
+  toast('Pay schedule saved');
+});
+
+$('#payClear').addEventListener('click', () => {
+  closeDialog(payDialog);
+  withUndo('Pay schedule removed', () => { state.paySchedule = null; });
+});
+
+$('#payEdit').addEventListener('click', openPay);
+$('#paySetting').addEventListener('click', openPay);
+$('#payBody').addEventListener('click', (ev) => { if (ev.target.closest('[data-open-pay]')) openPay(); });
+
+/* ---------- savings goals ---------- */
+
+const goalDialog = $('#goalDialog');
+const goalForm = $('#goalForm');
+let editingGoal = null;
+
+function renderGoals() {
+  if (!state.goals.length) {
+    $('#goalList').innerHTML = '<li class="goal-empty">Set a goal, like an emergency fund, and follow it here.</li>';
+    return;
+  }
+  const now = monthKey();
+  $('#goalList').innerHTML = state.goals.map((g) => {
+    const p = goalProgress(g, state, now);
+    let sub;
+    if (p.done) sub = 'Goal reached';
+    else if (p.late) sub = `Was due ${monthLabel(g.by)}. ${fmt(p.remaining)} to go.`;
+    else if (p.perMonth != null) sub = `Save ${fmt(p.perMonth)} a month to reach it by ${monthLabel(g.by)}.`;
+    else sub = `${fmt(p.remaining)} to go. Add a date to see how much to save each month.`;
+    if (!p.done && p.eta) sub += ` At ${fmt(p.acct.payment)} a month you get there in ${monthLabel(p.eta)}.`;
+    return `
+      <li>
+        <button class="goal-row" type="button" data-goal="${esc(g.id)}">
+          <span class="goal-top"><span class="goal-name">${esc(g.name)}</span><span class="goal-amt">${esc(fmt(p.current))} of ${esc(fmt(p.target))}</span></span>
+          <span class="goal-bar"><span style="width:${Math.round(p.pct * 100)}%"></span></span>
+          <span class="goal-sub ${p.late ? 'late' : ''}">${esc(sub)}${p.acct ? ` Following ${esc(p.acct.name)}.` : ''}</span>
+        </button>
+      </li>`;
+  }).join('');
+}
+
+function syncGoalFields() {
+  $('#goalSavedField').hidden = !!goalForm.elements.savingsId.value;
+}
+
+function openGoal(id = null) {
+  editingGoal = id;
+  const g = id ? state.goals.find((x) => x.id === id) : null;
+  goalForm.reset();
+  $('#goalError').textContent = '';
+  const accounts = state.expenses.filter((e) => e.type === 'savings');
+  $('#goalAccount').innerHTML = `<option value="">None, I'll enter the amount</option>${accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}`;
+  const f = goalForm.elements;
+  $('#goalDialogTitle').textContent = g ? 'Edit goal' : 'New goal';
+  f.name.value = g ? g.name : '';
+  f.target.value = g ? g.target : '';
+  f.by.value = g?.by || '';
+  f.savingsId.value = g?.savingsId && accounts.some((a) => a.id === g.savingsId) ? g.savingsId : (g ? '' : accounts[0]?.id || '');
+  f.saved.value = g?.saved ?? '';
+  $('#goalDelete').hidden = !g;
+  syncGoalFields();
+  goalDialog.showModal();
+}
+
+goalForm.addEventListener('change', (ev) => { if (ev.target.name === 'savingsId') syncGoalFields(); });
+
+goalForm.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const f = goalForm.elements;
+  const name = f.name.value.trim().slice(0, 30);
+  const target = parseNumber(f.target.value);
+  const saved = parseNumber(f.saved.value);
+  const by = f.by.value;
+  if (!name) { $('#goalError').textContent = 'Give the goal a name.'; return; }
+  if (!(target > 0)) { $('#goalError').textContent = 'Enter a target greater than zero.'; return; }
+  if (by && !/^\d{4}-\d{2}$/.test(by)) { $('#goalError').textContent = 'Pick the month you want to reach it.'; return; }
+  const goal = { id: editingGoal || uid(), name, target, by: by || null, savingsId: f.savingsId.value || null, saved: f.savingsId.value ? null : saved || 0 };
+  if (editingGoal) state.goals = state.goals.map((g) => (g.id === editingGoal ? goal : g));
+  else state.goals.push(goal);
+  save();
+  closeDialog(goalDialog);
+  render();
+  toast(editingGoal ? 'Goal saved' : `Added ${name}`);
+});
+
+$('#goalDelete').addEventListener('click', () => {
+  const g = state.goals.find((x) => x.id === editingGoal);
+  if (!g) return;
+  closeDialog(goalDialog);
+  withUndo(`Removed ${g.name}`, () => { state.goals = state.goals.filter((x) => x.id !== g.id); });
+});
+
+$('#goalAdd').addEventListener('click', () => openGoal());
+$('#goalList').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-goal]');
+  if (btn) openGoal(btn.dataset.goal);
+});
+
+/* ---------- settings ---------- */
+
+function renderSettings() {
+  const { strategy, currency, lastExport } = state.settings;
+  document.querySelectorAll('input[name="strategy"]').forEach((r) => { r.checked = r.value === strategy; });
+  $('#strategyHelp').textContent = strategy === 'snowball'
+    ? 'Snowball: pay off the smallest balance first for quick wins.'
+    : 'Avalanche: pay off the highest APR first to pay the least interest.';
+  $('#currency').value = currency;
+  $('#hideSwitch').checked = hidden;
+  $('#paySettingSub').textContent = describeSchedule(state.paySchedule);
+  const limitInput = $('#rothLimit');
+  const year = Number(view.slice(0, 4));
+  limitInput.placeholder = `IRS limit for ${year}: ${realFmt(rothLimit(year))}`;
+  if (document.activeElement !== limitInput) limitInput.value = state.settings.rothLimit ?? '';
+  $('#lastBackup').textContent = lastExport
+    ? `Last backup ${new Date(lastExport).toLocaleDateString()}.`
+    : 'No backup yet.';
+}
+
+document.querySelectorAll('input[name="strategy"]').forEach((r) => r.addEventListener('change', () => {
+  state.settings.strategy = r.value;
+  save();
+  render();
+}));
+
+$('#currency').addEventListener('change', (ev) => {
+  state.settings.currency = ev.target.value;
+  save();
+  heroShown = null;
+  render();
+});
+
+$('#rothLimit').addEventListener('change', (ev) => {
+  const v = parseNumber(ev.target.value);
+  state.settings.rothLimit = v > 0 ? v : null;
+  save();
+  render();
+  toast(v > 0 ? `Roth IRA limit set to ${fmt(v)}` : 'Using the IRS limit');
+});
+
+$('#sortSelect').innerHTML = Object.entries(SORTS)
+  .map(([key, s]) => `<option value="${key}">${esc(s.label)}</option>`).join('');
+
+$('#sortSelect').addEventListener('change', (ev) => {
+  state.settings.sort = ev.target.value;
+  save();
+  render();
+});
+
+$('#paidLastBtn').addEventListener('click', () => {
+  state.settings.paidLast = !state.settings.paidLast;
+  save();
+  render();
+});
+
+/* ---------- calendar ---------- */
 
 const calendarDialog = $('#calendarDialog');
 const calendarForm = $('#calendarForm');
@@ -863,7 +1844,7 @@ function openCalendar() {
           <span class="cal-amt">${fmt(e.payment)}</span>
         </label>
       </li>`).join('')
-    : '<li class="empty-row muted small">No upcoming payments yet. Add expenses with a due day first.</li>';
+    : '<li class="empty-row muted small">No upcoming payments yet. Add bills with a due day first.</li>';
 
   $('#calShare').hidden = !canShareFile(new File([''], 'test.ics', { type: 'text/calendar' }));
   calendarDialog.showModal();
@@ -878,7 +1859,8 @@ function makeCalendarFile() {
   }
   const reminder = $('#calReminder').value;
   const chosen = state.expenses.filter((e) => ids.includes(e.id));
-  const { ics, count } = buildICS(chosen, { from: calendarFrom(), reminder, fmt });
+  // The calendar file always gets real amounts, even with amounts hidden on screen.
+  const { ics, count } = buildICS(chosen, { from: calendarFrom(), reminder, fmt: realFmt });
   if (!count) {
     $('#calError').textContent = 'None of those payments have upcoming due dates.';
     return null;
@@ -918,170 +1900,33 @@ $('#calShare').addEventListener('click', async () => {
 
 $('#calendarBtn').addEventListener('click', openCalendar);
 
-/* ---------- shared dialog behavior ---------- */
+/* ---------- backup file and erase ---------- */
 
-/* ---------- settings sheet ---------- */
+const importDialog = $('#importDialog');
+let pendingImport = null;
 
-const settingsDialog = $('#settingsDialog');
-$('#settingsBtn').addEventListener('click', () => {
-  renderSettings();
-  settingsDialog.showModal();
-});
-
-/* ---------- chart controls ---------- */
-
-$('#ranges').addEventListener('click', (ev) => {
-  const btn = ev.target.closest('[data-range]');
-  if (!btn) return;
-  state.settings.chartRange = btn.dataset.range;
-  save();
-  renderChartArea();
-});
-
-// Redraw the chart when its width changes (rotation, window resize).
-let chartWidth = 0;
-new ResizeObserver(() => {
-  const w = $('#chart').clientWidth;
-  if (series && w !== chartWidth) {
-    chartWidth = w;
-    safely('chart', () => renderChart($('#chart'), series, chartHandlers));
-  }
-}).observe($('#chart'));
-
-$('#recsMore').addEventListener('click', () => {
-  recsExpanded = !recsExpanded;
-  renderRecs();
-});
-
-/* ---------- shared dialog behavior ---------- */
-
-/* ---------- breakdown sheet ---------- */
-
-const typeDialog = $('#typeDialog');
-
-function openType(type) {
-  const s = monthSummary(state, view);
-  const items = sortExpenses(s.items.filter((e) => e.type === type), 'amount-desc');
-  const upcoming = s.upcoming.filter((e) => e.type === type);
-  const total = items.reduce((t, e) => t + e.payment, 0);
-  let summary = `${fmt(total)} in ${monthLabel(view)}`;
-  if (s.budget.amount > 0) {
-    const p = (total / s.budget.amount) * 100;
-    summary += `, ${p > 0 && p < 1 ? 'under 1' : Math.round(p)}% of your budget`;
-  }
-  summary += '.';
-  if (type === 'subscription') {
-    const perYear = items.filter((e) => !isYearly(e)).reduce((t, e) => t + e.payment, 0) * 12
-      + [...items, ...upcoming].filter(isYearly).reduce((t, e) => t + e.payment, 0);
-    summary += ` About ${fmt(perYear)} a year, counting yearly plans.`;
-  }
-  $('#typeTitle').textContent = TYPES[type].label;
-  $('#typeSummary').textContent = summary;
-  const row = (e, meta, cls) => `
-    <li class="item ${cls}">
-      <button class="item-main" type="button" data-id="${esc(e.id)}" aria-label="Edit ${esc(e.name)}">
-        <span class="item-text"><span class="item-name">${esc(e.name)}</span><span class="item-meta">${meta}</span></span>
-        <span class="amt-pill">${fmt(e.payment)}</span>
-      </button>
-    </li>`;
-  $('#typeList').innerHTML = [
-    ...items.map((e) => {
-      const late = isLate(e, s.paidMap);
-      return row(e, metaFor(e, false, late), `${s.paidMap[e.id] ? 'is-paid' : ''} ${late ? 'is-late' : ''}`);
-    }),
-    ...upcoming.map((e) => row(e, upcomingMeta(e), 'is-upcoming')),
-  ].join('');
-  typeDialog.showModal();
+function openImportConfirm(data, source) {
+  const next = normalize(data);
+  pendingImport = next;
+  const budget = Object.keys(next.budgets).sort().map((k) => next.budgets[k]).pop();
+  const bits = [
+    `${next.expenses.length} bill${next.expenses.length === 1 ? '' : 's'}`,
+    `${next.purchases.length} purchase${next.purchases.length === 1 ? '' : 's'}`,
+    `${next.goals.length} goal${next.goals.length === 1 ? '' : 's'}`,
+  ];
+  $('#importSummary').textContent = `${source} ${bits.join(', ')}${budget ? `, and a ${realFmt(budget)} monthly budget` : ''}. Bringing it in replaces what is on this device. You can undo right after.`;
+  importDialog.showModal();
 }
 
-$('#breakdown').addEventListener('click', (ev) => {
-  const btn = ev.target.closest('[data-type]');
-  if (btn) openType(btn.dataset.type);
-});
-
-$('#typeList').addEventListener('click', (ev) => {
-  const btn = ev.target.closest('[data-id]');
-  if (!btn) return;
-  closeDialog(typeDialog);
-  openExpense(btn.dataset.id);
-});
-
-for (const d of [expenseDialog, budgetDialog, calendarDialog, settingsDialog, typeDialog]) {
-  d.addEventListener('click', (ev) => {
-    if (ev.target === d || ev.target.closest('[data-close]')) closeDialog(d);
+$('#importConfirm').addEventListener('click', () => {
+  if (!pendingImport) return;
+  const next = pendingImport;
+  pendingImport = null;
+  closeDialog(importDialog);
+  withUndo('Data brought in', () => {
+    state = next;
+    view = monthKey();
   });
-}
-
-/* ---------- list, nav, settings ---------- */
-
-$('#list').addEventListener('click', (ev) => {
-  const btn = ev.target.closest('[data-action]');
-  if (!btn) return;
-  if (btn.dataset.action === 'toggle-yearly') {
-    showYearly = !showYearly;
-    render();
-    return;
-  }
-  const id = btn.closest('.item').dataset.id;
-  if (btn.dataset.action === 'edit') return openExpense(id);
-  if (btn.dataset.action === 'include') {
-    const e = state.expenses.find((x) => x.id === id);
-    if (!e) return;
-    e.skip = (e.skip || []).filter((k) => k !== view);
-    save();
-    render();
-    toast(`${e.name} counted in ${monthLabel(view)}`);
-    return;
-  }
-  const map = (state.paid[view] ||= {});
-  if (map[id]) delete map[id];
-  else map[id] = true;
-  save();
-  render();
-});
-
-$('#prevMonth').addEventListener('click', () => { view = addMonths(view, -1); render(); });
-$('#nextMonth').addEventListener('click', () => { view = addMonths(view, 1); render(); });
-$('#monthLabel').addEventListener('click', () => { view = monthKey(); render(); });
-$('#editBudget').addEventListener('click', () => openBudget());
-$('#budgetPlus').addEventListener('click', () => openBudget('add'));
-$('#budgetMinus').addEventListener('click', () => openBudget('sub'));
-$('#addFab').addEventListener('click', () => openExpense());
-$('#addInline').addEventListener('click', () => openExpense());
-
-document.querySelectorAll('input[name="strategy"]').forEach((r) => r.addEventListener('change', () => {
-  state.settings.strategy = r.value;
-  save();
-  render();
-}));
-
-$('#currency').addEventListener('change', (ev) => {
-  state.settings.currency = ev.target.value;
-  save();
-  render();
-});
-
-$('#rothLimit').addEventListener('change', (ev) => {
-  const v = parseNumber(ev.target.value);
-  state.settings.rothLimit = v > 0 ? v : null;
-  save();
-  render();
-  toast(v > 0 ? `Roth IRA limit set to ${fmt(v)}` : 'Using the IRS limit');
-});
-
-$('#sortSelect').innerHTML = Object.entries(SORTS)
-  .map(([key, s]) => `<option value="${key}">${esc(s.label)}</option>`).join('');
-
-$('#sortSelect').addEventListener('change', (ev) => {
-  state.settings.sort = ev.target.value;
-  save();
-  render();
-});
-
-$('#paidLastBtn').addEventListener('click', () => {
-  state.settings.paidLast = !state.settings.paidLast;
-  save();
-  render();
 });
 
 $('#exportBtn').addEventListener('click', async () => {
@@ -1113,26 +1958,293 @@ $('#importFile').addEventListener('change', async (ev) => {
   if (!file) return;
   try {
     const data = JSON.parse(await file.text());
-    if (!data || !Array.isArray(data.expenses) || typeof data.budgets !== 'object') throw new Error('bad file');
-    if (!confirm('Replace everything in Funds with this backup?')) return;
-    state = normalize(data);
-    save();
-    view = monthKey();
-    render();
-    toast('Backup imported');
+    if (!isObj(data) || !Array.isArray(data.expenses) || !isObj(data.budgets)) throw new Error('bad file');
+    openImportConfirm(data, 'This backup has');
   } catch {
     toast('That file is not a Funds backup');
   }
 });
 
 $('#eraseBtn').addEventListener('click', () => {
-  if (!confirm('Erase your budget and all expenses from this device? This cannot be undone. Export a backup first if you want to keep it.')) return;
-  state = blank();
-  save();
-  view = monthKey();
-  render();
-  toast('All data erased');
+  withUndo('All data erased', () => {
+    state = blank();
+    view = monthKey();
+  });
 });
+
+/* ---------- send and receive by QR code ---------- */
+
+const sendDialog = $('#sendDialog');
+const receiveDialog = $('#receiveDialog');
+let sendParts = [];
+let sendIndex = 0;
+let copyText = '';
+
+function drawQR(text) {
+  const q = encodeQR(text, { level: 'L' });
+  const quiet = 4;
+  const cells = q.size + quiet * 2;
+  const scale = Math.max(2, Math.floor(640 / cells));
+  const canvas = $('#qrCanvas');
+  canvas.width = cells * scale;
+  canvas.height = cells * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#000';
+  for (let y = 0; y < q.size; y += 1) {
+    for (let x = 0; x < q.size; x += 1) {
+      if (q.modules[y][x]) ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+    }
+  }
+}
+
+function showSendPart() {
+  drawQR(sendParts[sendIndex]);
+  const many = sendParts.length > 1;
+  $('#qrStep').hidden = !many;
+  $('#qrCount').textContent = `Code ${sendIndex + 1} of ${sendParts.length}`;
+  $('#qrPrev').disabled = sendIndex === 0;
+  $('#qrNext').disabled = sendIndex === sendParts.length - 1;
+}
+
+async function openSend() {
+  const payload = await encodeData(state);
+  const base = location.origin + location.pathname;
+  const [single] = makeLinks(payload, base, Infinity);
+  copyText = single;
+  // One code when it stays small enough to scan easily from a screen (QR version 30 or smaller); otherwise several.
+  sendParts = new TextEncoder().encode(single).length <= byteCapacity(30, 'L') ? [single] : makeLinks(payload, base, 560);
+  sendIndex = 0;
+  showSendPart();
+  const steps = sendParts.length > 1
+    ? [
+      `Your data needs ${sendParts.length} codes. On the other device, open its camera and scan code 1, then tap the link.`,
+      'Tap the arrow here for the next code and scan it the same way. Funds keeps the codes until it has them all, then asks before bringing the data in.',
+      'Using Funds installed on an iPhone home screen? Camera links open in Safari, so copy the text code instead and paste it in the installed app under Settings, Receive.',
+    ]
+    : [
+      'On the other device, open the camera and point it at this code.',
+      'Tap the link that appears. Funds opens and asks before bringing the data in.',
+      'Using Funds installed on an iPhone home screen? Camera links open in Safari, so copy the text code instead and paste it in the installed app under Settings, Receive.',
+    ];
+  $('#qrHelp').innerHTML = steps.map((s) => `<li>${esc(s)}</li>`).join('');
+  sendDialog.showModal();
+}
+
+$('#qrPrev').addEventListener('click', () => { if (sendIndex > 0) { sendIndex -= 1; showSendPart(); } });
+$('#qrNext').addEventListener('click', () => { if (sendIndex < sendParts.length - 1) { sendIndex += 1; showSendPart(); } });
+
+async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    sendDialog.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    area.remove();
+    return ok;
+  }
+}
+
+$('#copyCode').addEventListener('click', async () => {
+  const ok = await copyToClipboard(copyText);
+  toast(ok ? 'Code copied. Paste it on the other device under Settings, Receive.' : 'Could not copy. Use the QR code instead.');
+});
+
+$('#sendBtn').addEventListener('click', () => { openSend().catch(() => toast('Could not make the QR code')); });
+
+// Parts collected so far, kept between page loads so codes scanned with the camera add up.
+function loadIncoming() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(INCOMING_KEY) || 'null');
+    return raw && Date.now() - raw.at < 30 * 60 * 1000 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveIncoming(v) {
+  try {
+    if (v) localStorage.setItem(INCOMING_KEY, JSON.stringify({ ...v, at: Date.now() }));
+    else localStorage.removeItem(INCOMING_KEY);
+  } catch { /* private mode */ }
+}
+
+let scanStream = null;
+let scanTimer = 0;
+
+function stopScanner() {
+  clearTimeout(scanTimer);
+  if (scanStream) scanStream.getTracks().forEach((t) => t.stop());
+  scanStream = null;
+  $('#scanBox').hidden = true;
+}
+
+async function startScanner() {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) return false;
+  try {
+    const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    const video = $('#scanVideo');
+    video.srcObject = scanStream;
+    await video.play();
+    $('#scanBox').hidden = false;
+    const tick = async () => {
+      if (!scanStream) return;
+      try {
+        const codes = await detector.detect(video);
+        for (const c of codes) await handleIncoming(c.rawValue, { fromScanner: true });
+      } catch { /* keep trying */ }
+      if (scanStream) scanTimer = setTimeout(tick, 250);
+    };
+    tick();
+    return true;
+  } catch {
+    stopScanner();
+    return false;
+  }
+}
+
+async function handleIncoming(text, { fromScanner = false } = {}) {
+  const part = parsePart(text);
+  if (!part) {
+    if (!fromScanner) $('#receiveError').textContent = 'That is not a Funds code. Copy it again on the other device.';
+    return;
+  }
+  $('#receiveError').textContent = '';
+  const collected = addPart(loadIncoming(), part);
+  if (!collected.payload) {
+    saveIncoming(collected);
+    $('#receiveStatus').textContent = `Got ${collected.have} of ${collected.count} codes. Scan the next one.`;
+    if (!receiveDialog.open) receiveDialog.showModal();
+    return;
+  }
+  saveIncoming(null);
+  try {
+    const data = await decodeData(collected.payload);
+    if (!isObj(data) || !Array.isArray(data.expenses)) throw new Error('bad data');
+    stopScanner();
+    closeDialog(receiveDialog);
+    openImportConfirm(data, 'Your other device sent');
+  } catch {
+    $('#receiveError').textContent = 'That code could not be read. Make a new one on the other device and try again.';
+    if (!receiveDialog.open) receiveDialog.showModal();
+  }
+}
+
+async function openReceive() {
+  $('#pasteCode').value = '';
+  $('#receiveError').textContent = '';
+  const partial = loadIncoming();
+  receiveDialog.showModal();
+  const scanning = await startScanner();
+  $('#receiveStatus').textContent = partial
+    ? `Got ${partial.have} of ${partial.count} codes. Scan the next one.`
+    : scanning
+      ? 'Point this camera at the QR code on your other device.'
+      : 'Point this phone’s camera app at the QR code on your other device and tap the link, or paste the text code below.';
+}
+
+$('#receiveBtn').addEventListener('click', () => { openReceive(); });
+$('#useCode').addEventListener('click', () => handleIncoming($('#pasteCode').value.trim()));
+receiveDialog.addEventListener('close', stopScanner);
+
+/* ---------- month navigation and swipes ---------- */
+
+function changeMonth(delta) {
+  view = addMonths(view, delta);
+  render();
+  if (tab === 'home' && !reducedMotion()) {
+    const head = $('#heroHead');
+    head.classList.remove('slide-from-right', 'slide-from-left');
+    void head.offsetWidth;
+    head.classList.add(delta > 0 ? 'slide-from-right' : 'slide-from-left');
+  }
+}
+
+// Swipe the top of the screen left or right to change months.
+let swipedMonth = false;
+function enableMonthSwipe(el) {
+  let start = null;
+  el.addEventListener('pointerdown', (ev) => {
+    start = { x: ev.clientX, y: ev.clientY, t: Date.now(), id: ev.pointerId };
+  });
+  el.addEventListener('pointerup', (ev) => {
+    if (!start || ev.pointerId !== start.id) return;
+    const dx = ev.clientX - start.x;
+    const dy = ev.clientY - start.y;
+    const quick = Date.now() - start.t < 800;
+    start = null;
+    if (quick && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swipedMonth = true;
+      setTimeout(() => { swipedMonth = false; }, 350);
+      changeMonth(dx < 0 ? 1 : -1);
+    }
+  });
+  el.addEventListener('pointercancel', () => { start = null; });
+  el.addEventListener('click', (ev) => {
+    if (swipedMonth) {
+      ev.stopPropagation();
+      ev.preventDefault();
+    }
+  }, true);
+}
+enableMonthSwipe($('#heroHead'));
+enableMonthSwipe($('#top'));
+
+$('#remaining').addEventListener('click', () => setHidden(!hidden));
+$('#prevMonth').addEventListener('click', () => changeMonth(-1));
+$('#nextMonth').addEventListener('click', () => changeMonth(1));
+$('#monthLabel').addEventListener('click', () => {
+  const now = monthKey();
+  if (now !== view) changeMonth(monthDiff(view, now));
+});
+
+$('#addFab').addEventListener('click', () => {
+  if (tab === 'expenses' && expView === 'bills') openExpense();
+  else openPad('buy');
+});
+$('#addInline').addEventListener('click', () => openExpense());
+
+/* ---------- chart controls ---------- */
+
+$('#ranges').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-range]');
+  if (!btn) return;
+  state.settings.chartRange = btn.dataset.range;
+  save();
+  safely('chart', renderChartArea);
+});
+
+// Redraw a chart when its width changes (rotation, resizing, or its tab becoming visible).
+function watchWidth(el, redraw) {
+  let width = 0;
+  new ResizeObserver(() => {
+    const w = el.clientWidth;
+    if (w && w !== width) {
+      width = w;
+      safely('chart', redraw);
+    }
+  }).observe(el);
+}
+watchWidth($('#chart'), () => { if (series) renderChart($('#chart'), series, chartHandlers); });
+watchWidth($('#planChart'), () => { if (planSeries) renderPlan(); });
+
+/* ---------- dialogs close on backdrop tap and close buttons ---------- */
+
+for (const d of [expenseDialog, budgetDialog, padDialog, catDialog, calendarDialog, typeDialog, goalDialog, payDialog, sendDialog, receiveDialog, importDialog]) {
+  d.addEventListener('click', (ev) => {
+    if (ev.target === d || ev.target.closest('[data-close]')) closeDialog(d);
+  });
+}
 
 // Keep multiple open tabs in sync.
 window.addEventListener('storage', (ev) => {
@@ -1150,7 +2262,20 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- boot ---------- */
 
 render();
+tabFromHash();
 window.fundsReady = true;
+
+// Data arriving from another device by a scanned link. A link that only changes the # part
+// does not reload the page, so the same check runs whenever the # part changes.
+function checkImportLink() {
+  if (!location.hash.startsWith('#import=')) return;
+  const text = location.hash;
+  history.replaceState(null, '', location.pathname + location.search);
+  showTab('settings', { push: false });
+  handleIncoming(text);
+}
+window.addEventListener('hashchange', checkImportLink);
+checkImportLink();
 
 // Ask the browser not to evict our storage, and enable offline use.
 navigator.storage?.persist?.().catch(() => {});
