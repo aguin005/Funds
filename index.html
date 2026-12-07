@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -48,7 +48,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=8"></script>
+  <script type="module" src="app.js?v=9"></script>
 </head>
 <body>
   <div class="boot-error" id="bootError" role="alert" hidden>
@@ -110,6 +110,8 @@
             </div>
             <p class="big" id="remaining" title="Tap to hide amounts">$0.00</p>
             <p class="delta" id="delta"></p>
+            <p class="day-line" id="perDay" hidden></p>
+            <button class="day-line day-btn" id="leftoverLine" type="button" hidden></button>
           </div>
           <div class="chart" id="chart" tabindex="0" aria-describedby="chartHelp"></div>
           <p class="sr-only" id="chartHelp">Use the left and right arrow keys to read values on the chart.</p>
@@ -124,6 +126,15 @@
       </div>
 
       <div class="col">
+        <section class="leftover-card" id="leftoverCard" aria-labelledby="leftoverCardTitle" hidden>
+          <h2 class="leftover-title" id="leftoverCardTitle"></h2>
+          <p class="leftover-sub" id="leftoverCardSub"></p>
+          <div class="leftover-actions">
+            <button class="btn primary" id="leftoverCarry" type="button"></button>
+            <button class="btn" id="leftoverOptions" type="button">Other options</button>
+          </div>
+        </section>
+
         <section class="rows" aria-label="This month">
           <div class="stat-row budget-row">
             <button class="row-main" id="editBudget" type="button">
@@ -283,6 +294,11 @@
           <label class="switch-row">
             <span><span class="row-title">Hide amounts</span><span class="row-sub">Or tap the big number on Home. Saved on this device.</span></span>
             <input type="checkbox" id="hideSwitch" role="switch">
+          </label>
+
+          <label class="switch-row">
+            <span><span class="row-title">Carry over leftover money</span><span class="row-sub" id="rolloverHelp">When a month ends, what is left, or overspent, moves into the next month. When off, Home asks you each month.</span></span>
+            <input type="checkbox" id="rolloverSwitch" role="switch">
           </label>
 
           <div class="rows">
@@ -488,10 +504,31 @@
           <span class="label" id="budgetFieldLabel">Monthly budget</span>
           <input name="budget" inputmode="decimal" autocomplete="off" placeholder="3,200" required>
         </label>
-        <p class="muted small">Carries over to later months until you change it.</p>
+        <p class="muted small">Used for later months too, until you change it.</p>
         <p class="form-error" id="budgetError" role="alert"></p>
         <button class="btn block" type="submit">Save monthly budget</button>
       </form>
+    </div>
+  </dialog>
+
+  <!-- What happens to a month's leftover money once it ends -->
+  <dialog id="leftoverDialog" aria-labelledby="leftoverTitle">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 id="leftoverTitle">Leftover</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="budget-total">
+        <p class="budget-big" id="leftoverAmount"></p>
+        <p class="muted small" id="leftoverBreak"></p>
+      </div>
+      <ul class="choice-list" id="leftoverChoices"></ul>
+      <label class="switch-row">
+        <span><span class="row-title">Carry over every month</span><span class="row-sub">What is left, or overspent, moves into the next month on its own.</span></span>
+        <input type="checkbox" id="leftoverAuto" role="switch">
+      </label>
     </div>
   </dialog>
 

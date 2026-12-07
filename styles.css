@@ -159,6 +159,20 @@ main {
 .delta { font-size: 15px; font-weight: 600; color: var(--muted); min-height: 1.45em; }
 .delta.up { color: var(--lime); }
 .delta.down { color: var(--red); }
+.day-line { font-size: 15px; font-weight: 600; color: var(--muted); }
+.day-line strong { color: var(--text); font-weight: 700; }
+.day-line[hidden] { display: none; }
+.day-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--lime);
+  text-align: left;
+}
+.day-btn .chev { width: 14px; height: 14px; color: currentColor; }
 
 .chart {
   position: relative;
@@ -407,6 +421,47 @@ dialog .sheet form { padding: 0; }
 .adj-amt.up { color: var(--lime); }
 .adj-amt.down { color: var(--red); }
 .adj-note { flex: 1; min-width: 0; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adj-list .carry-btn { margin-left: auto; padding: 6px 0 6px 8px; border: 0; background: none; color: var(--lime); font-weight: 700; font-size: 14px; }
+
+/* ---------- month-end leftover ---------- */
+
+.leftover-card { display: grid; gap: 4px; padding: 16px; background: var(--surface-2); border-radius: 16px; }
+.leftover-card[hidden] { display: none; }
+.leftover-title { font-size: 17px; font-weight: 700; line-height: 1.3; }
+.leftover-sub { font-size: 14px; color: var(--muted); }
+.leftover-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.leftover-actions .btn { flex: 1 1 140px; }
+.leftover-actions .btn:not(.primary) { background: var(--surface-3); }
+.leftover-actions .btn:not(.primary):hover { background: var(--line-strong); }
+.budget-big.is-negative { color: var(--red); }
+
+.choice-list { display: grid; border-top: 1px solid var(--line); }
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  text-align: left;
+}
+.choice:hover .row-title { color: var(--lime); }
+.choice-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  color: transparent;
+  flex: none;
+}
+.choice-mark svg { width: 14px; height: 14px; stroke-width: 3; }
+.choice[aria-pressed="true"] .choice-mark { background: var(--lime); border-color: var(--lime); color: var(--lime-ink); }
+.choice.new .choice-mark { border-style: dashed; color: var(--muted); }
+.choice.new .choice-mark svg { stroke-width: 2.5; }
 
 /* ---------- yearly subscriptions in the list ---------- */
 
