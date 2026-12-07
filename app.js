@@ -3,11 +3,11 @@ import {
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
   moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
-  DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice,
+  DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
 } from './logic.js?v=9';
 import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=9';
 import { renderChart } from './chart.js?v=9';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress } from './plan.js?v=9';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=9';
 import { suggestNames, guessType } from './suggest.js?v=9';
 import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=9';
 import { encodeQR, byteCapacity } from './qr.js?v=9';
@@ -32,6 +32,8 @@ const blank = () => ({
   paySchedule: null,
   // What happened to each ended month's leftover money, by month.
   rollovers: {},
+  // Net worth as last seen in each month ({ assets, debts }), for the net worth chart.
+  worth: {},
   settings: {
     strategy: 'avalanche',
     currency: 'USD',
@@ -69,6 +71,7 @@ function normalize(d) {
     goals: Array.isArray(d.goals) ? d.goals.filter((g) => g && g.id && g.name && Number(g.target) > 0) : [],
     paySchedule: isObj(d.paySchedule) ? d.paySchedule : null,
     rollovers: isObj(d.rollovers) ? d.rollovers : {},
+    worth: isObj(d.worth) ? d.worth : {},
     settings: { ...b.settings, ...(isObj(d.settings) ? d.settings : {}) },
   };
 }
@@ -82,7 +85,20 @@ function load() {
   }
 }
 
+// Keep this month's net worth up to date, so past months can be charted later.
+// Returns true when it changed.
+function recordWorth() {
+  const now = monthKey();
+  const w = netWorth(state, now);
+  const had = state.worth[now];
+  if (!w.tracked && !had) return false;
+  if (had && had.assets === w.assets && had.debts === w.debts) return false;
+  state.worth[now] = { assets: w.assets, debts: w.debts };
+  return true;
+}
+
 function save() {
+  try { recordWorth(); } catch (err) { console.error('Funds: could not record net worth', err); }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
@@ -499,6 +515,8 @@ function render() {
   safely('plan', renderPlan);
   safely('paychecks', renderPaychecks);
   safely('goals', renderGoals);
+  safely('net worth', renderWorth);
+  safely('trends', renderTrends);
   safely('breakdown', () => renderBreakdown(s));
   safely('settings', renderSettings);
 }
@@ -612,7 +630,7 @@ function detailFor(e) {
   if (e.type === 'roth') {
     const year = Number(view.slice(0, 4));
     const y = rothYear(e, year, state.settings.rothLimit);
-    return `${fmt(y.total)} of the ${fmt(y.limit)} limit planned for ${year}.`;
+    return `${fmt(y.total)} of the ${fmt(y.limit)} limit planned for ${year}.${e.balance > 0 ? ` Account value ${fmt(e.balance)}.` : ''}`;
   }
   return '';
 }
@@ -1156,11 +1174,12 @@ function syncTypeFields() {
     : { roth: 'Monthly contribution', savings: 'Monthly transfer' }[type] || 'Monthly payment';
   $('#dueLabel').textContent = yearly ? 'Renewal day'
     : { roth: 'Contribution day', savings: 'Transfer day' }[type] || 'Due day';
-  $('#balanceLabel').textContent = type === 'savings' ? 'Balance' : 'Current balance';
+  $('#balanceLabel').textContent = { savings: 'Balance', roth: 'Account value' }[type] || 'Current balance';
   $('#rateLabel').textContent = type === 'savings' ? 'APY %' : 'APR %';
-  $('#balanceHint').textContent = type === 'savings'
-    ? 'Marking the transfer done adds it, plus a month of interest, to the balance.'
-    : 'Marking it paid takes the payment, minus a month of interest, off the balance.';
+  $('#balanceHint').textContent = {
+    savings: 'Marking the transfer done adds it, plus a month of interest, to the balance.',
+    roth: 'Optional, for your net worth. Marking the contribution done adds it to the value.',
+  }[type] || 'Marking it paid takes the payment, minus a month of interest, off the balance.';
   expenseForm.elements.payment.placeholder = { credit: 'Minimum or planned', savings: '0 if none' }[type] || '0.00';
   expenseForm.elements.apr.placeholder = type === 'savings' ? '3.6' : '24.99';
   const earns = type === 'credit' && parseNumber(expenseForm.elements.cashback.value) > 0;
@@ -1287,9 +1306,9 @@ expenseForm.addEventListener('submit', (ev) => {
   e.payment = payment || 0;
   e.dueDay = f.dueDay.value ? dueRaw : null;
 
-  if (HAS_BALANCE.includes(type) || type === 'savings') {
+  if (HAS_BALANCE.includes(type) || type === 'savings' || type === 'roth') {
     const balance = parseNumber(f.balance.value);
-    const rate = parseNumber(f.apr.value);
+    const rate = type === 'roth' ? null : parseNumber(f.apr.value);
     if (balance != null && balance < 0) return fail(f.balance, 'Balance cannot be negative.');
     if (rate != null && (rate < 0 || rate > 100)) return fail(f.apr, `${type === 'savings' ? 'APY' : 'APR'} should be between 0 and 100.`);
     e.balance = balance;
@@ -1788,6 +1807,181 @@ $('#planExtra').addEventListener('change', (ev) => {
   save();
   safely('plan', renderPlan);
 });
+
+/* ---------- net worth ---------- */
+
+let worthSeries = null;
+let lastWorthKey = '';
+const MINUS = '−';
+const signed = (n) => `${n < 0 ? MINUS : ''}${fmt(Math.abs(n))}`;
+const arrow = (diff) => (diff > 0 ? '▲' : '▼');
+
+function worthHead(ws) {
+  const cur = ws.current;
+  const prev = ws.points[ws.nowIndex - 1];
+  const ahead = ws.ahead;
+  $('#worthBig').textContent = signed(cur.value);
+  let delta = '';
+  let tone = '';
+  if (prev && Math.abs(cur.value - prev.value) >= 0.01) {
+    const diff = round2(cur.value - prev.value);
+    delta = `${arrow(diff)} ${fmt(Math.abs(diff))} since ${monthName(prev.month)}`;
+    tone = diff > 0 ? 'up' : 'down';
+  } else if (ahead && Math.abs(ahead.value - cur.value) >= 0.01) {
+    const diff = round2(ahead.value - cur.value);
+    delta = `${arrow(diff)} ${fmt(Math.abs(diff))} by ${monthLabel(ahead.month, true)} on your plan`;
+    tone = diff > 0 ? 'up' : 'down';
+  }
+  const d = $('#worthDelta');
+  d.textContent = delta;
+  d.className = `delta ${tone}`;
+  let sub = `${fmt(cur.assets)} saved, ${fmt(cur.debts)} owed.`;
+  if (prev && ahead) sub += ` On your plan, ${signed(ahead.value)} by ${monthLabel(ahead.month)}.`;
+  $('#worthSub').textContent = sub;
+}
+
+function renderWorth() {
+  const now = monthKey();
+  const ws = netWorthSeries(state, now);
+  const cur = ws.current;
+  const chart = $('#worthChart');
+  if (!cur.tracked) {
+    worthSeries = null;
+    $('#worthBig').textContent = 'Add your balances';
+    $('#worthDelta').textContent = '';
+    $('#worthSub').textContent = 'Add the balance of your savings, Roth IRA, cards and loans to see your net worth and where it is headed.';
+    chart.hidden = true;
+    $('#worthKey').hidden = true;
+    $('#worthList').innerHTML = '';
+    return;
+  }
+  worthHead(ws);
+  const end = ws.points[ws.points.length - 1];
+  worthSeries = {
+    mode: 'line',
+    dots: ws.points.length <= 14,
+    points: ws.points.map((p) => ({ ...p, label: p.kind === 'now' ? 'Now' : monthLabel(p.month, true) })),
+    marker: ws.nowIndex,
+    splitAt: ws.nowIndex,
+    color: end.value < cur.value ? cssVar('--red') : cssVar('--lime'),
+    zeroLabel: fmtWhole(0),
+    summary: `Net worth ${signed(cur.value)} now${ws.since ? `, from ${signed(ws.since.value)} in ${monthLabel(ws.since.month)}` : ''}${ws.ahead ? `, and ${signed(ws.ahead.value)} by ${monthLabel(ws.ahead.month)} on your plan` : ''}.`,
+  };
+  chart.hidden = false;
+  $('#worthKey').hidden = false;
+  const key = `${ws.points.length}|${cur.value}|${end.value}`;
+  renderChart(chart, worthSeries, {
+    onScrub: (i) => {
+      const p = worthSeries.points[i];
+      $('#worthBig').textContent = signed(p.value);
+      const d = $('#worthDelta');
+      d.textContent = p.kind === 'now' ? 'Now' : p.kind === 'past' ? monthLabel(p.month) : `${monthLabel(p.month)}, if you stay on plan`;
+      d.className = 'delta';
+      $('#worthSub').textContent = `${fmt(p.assets)} saved, ${fmt(p.debts)} owed.`;
+      $('#worthReadout').textContent = `${d.textContent}: ${signed(p.value)}`;
+    },
+    onEnd: () => worthHead(ws),
+  }, { animate: key !== lastWorthKey && tab === 'insights' });
+  lastWorthKey = key;
+  const rows = [
+    ['Savings', cur.parts.savings, 1],
+    ['Roth IRA', cur.parts.roth, 1],
+    ['Credit cards', cur.parts.cards, -1],
+    ['Loans', cur.parts.loans, -1],
+    ['Pay later', cur.parts.bnpl, -1],
+  ].filter(([, v]) => v > 0);
+  $('#worthList').innerHTML = rows.map(([name, v, sign]) => `
+    <li><span class="row-text"><span class="row-title">${esc(name)}</span></span><span class="row-value">${esc(sign < 0 ? `${MINUS}${fmt(v)}` : fmt(v))}</span></li>`).join('');
+}
+
+/* ---------- spending trends ---------- */
+
+const shortMonth = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'short' }); };
+
+function trendChange(r) {
+  if (!r.before) return { cls: '', text: 'New' };
+  if (!r.now) return { cls: 'down', text: '▼ 100%' };
+  const pct = Math.round(Math.abs(r.pct) * 100);
+  if (pct < 3) return { cls: '', text: 'Same' };
+  return r.diff > 0 ? { cls: 'up', text: `▲ ${pct}%` } : { cls: 'down', text: `▼ ${pct}%` };
+}
+
+function renderTrends() {
+  const now = monthKey();
+  // A month that has not started yet has nothing to compare, so trends show this month.
+  const m = monthDiff(view, now) < 0 ? now : view;
+  const tr = spendingTrend(state, m);
+  const T = tr.total;
+  const big = $('#trendBig');
+  let sub;
+  if (!T.now && !T.before) {
+    big.textContent = `No spending logged in ${tr.monthName}`;
+    sub = 'Log purchases with the Log button to see how your spending changes from month to month.';
+  } else if (!T.before) {
+    big.textContent = `${fmt(T.now)} spent in ${tr.monthName}${tr.partial ? ' so far' : ''}`;
+    sub = `Nothing logged ${tr.partial ? 'by this point ' : ''}in ${tr.prevName} to compare with.`;
+  } else {
+    const pct = Math.round(Math.abs(T.pct) * 100);
+    if (pct < 3) {
+      big.textContent = `Spending about the same as ${tr.prevName}`;
+    } else {
+      const up = T.diff > 0;
+      big.innerHTML = `<span class="trend-arrow ${up ? 'up' : 'down'}" aria-hidden="true">${arrow(T.diff)}</span>Spending ${up ? 'up' : 'down'} ${pct}% from ${esc(tr.prevName)}`;
+    }
+    sub = tr.partial
+      ? `${fmt(T.now)} so far, against ${fmt(T.before)} by this point in ${tr.prevName}.`
+      : `${fmt(T.now)} in ${tr.monthName}, against ${fmt(T.before)} in ${tr.prevName}.`;
+  }
+  $('#trendSub').textContent = sub;
+
+  const hist = spendingHistory(state, m, 6);
+  const max = Math.max(0, ...hist.map((h) => h.total));
+  const box = $('#trendChart');
+  box.hidden = hist.length < 2 || !(max > 0);
+  const bars = $('#trendBars');
+  bars.innerHTML = hist.map((h) => {
+    const label = `${monthLabel(h.month)}${h.partial ? ' so far' : ''}: ${fmt(h.total)}`;
+    const height = max > 0 ? Math.round((h.total / max) * 100) : 0;
+    return `
+      <button class="trend-bar${h.month === m ? ' is-current' : ''}${h.partial ? ' is-partial' : ''}" type="button" data-month="${esc(h.month)}" aria-label="${esc(label)}" aria-pressed="${h.month === m}">
+        <span class="fill-box"><span class="fill" style="height:${height}%"></span></span>
+        <span>${esc(shortMonth(h.month))}</span>
+      </button>`;
+  }).join('');
+  const mine = hist.find((h) => h.month === m);
+  bars.dataset.readout = mine ? `${monthLabel(m)}${mine.partial ? ' so far' : ''}: ${fmt(mine.total)}` : '';
+  $('#trendReadout').textContent = bars.dataset.readout;
+
+  $('#trendList').innerHTML = tr.rows.map((r) => {
+    const c = trendChange(r);
+    const was = r.before
+      ? `${fmt(r.before)} ${tr.partial ? 'by this point in' : 'in'} ${tr.prevName}`
+      : `Nothing ${tr.partial ? 'by this point ' : ''}in ${tr.prevName}`;
+    return `
+      <li>
+        <span class="row-text"><span class="row-title">${esc(r.name)}</span><span class="row-sub">${esc(was)}</span></span>
+        <span class="trend-val"><span class="row-value">${esc(fmt(r.now))}</span><span class="trend-chg ${c.cls}">${esc(c.text)}</span></span>
+      </li>`;
+  }).join('');
+}
+
+{
+  const bars = $('#trendBars');
+  const show = (ev) => {
+    const b = ev.target.closest('[data-month]');
+    if (b) $('#trendReadout').textContent = b.getAttribute('aria-label');
+  };
+  const reset = () => { $('#trendReadout').textContent = bars.dataset.readout || ''; };
+  bars.addEventListener('pointerover', show);
+  bars.addEventListener('focusin', show);
+  bars.addEventListener('pointerleave', reset);
+  bars.addEventListener('focusout', reset);
+  // Tap a month to look at it.
+  bars.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-month]');
+    if (b && b.dataset.month !== view) changeMonth(monthDiff(view, b.dataset.month));
+  });
+}
 
 /* ---------- paychecks ---------- */
 
@@ -2498,6 +2692,7 @@ function watchWidth(el, redraw) {
 }
 watchWidth($('#chart'), () => { if (series) renderChart($('#chart'), series, chartHandlers); });
 watchWidth($('#planChart'), () => { if (planSeries) renderPlan(); });
+watchWidth($('#worthChart'), () => { if (worthSeries) renderWorth(); });
 
 /* ---------- dialogs close on backdrop tap and close buttons ---------- */
 
@@ -2522,6 +2717,8 @@ document.addEventListener('visibilitychange', () => {
 
 /* ---------- boot ---------- */
 
+// Note this month's net worth on open, so the chart has a point for every month Funds is used.
+if (recordWorth()) save();
 render();
 tabFromHash();
 window.fundsReady = true;

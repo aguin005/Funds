@@ -550,6 +550,7 @@ select {
 .input-big { font-size: 28px !important; font-weight: 700; padding: 14px 16px !important; }
 
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+.row:has(> [hidden]) { grid-template-columns: 1fr; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips label { position: relative; }
@@ -956,6 +957,80 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
 .plan-order .po-name { font-weight: 600; }
 .plan-order .po-sub { display: block; font-size: 13px; color: var(--muted); font-weight: 500; }
 .plan-order .po-when { font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* ---------- net worth and spending trends ---------- */
+
+.chart-ahead { stroke-dasharray: 5 6; opacity: 0.8; }
+.plan-head .delta:empty { display: none; }
+.chart-key { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.chart-key[hidden] { display: none; }
+.key-line { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--lime); margin-left: 4px; }
+.key-line:first-child { margin-left: 0; }
+.key-line.dashed { border-top-style: dashed; opacity: 0.8; }
+.worth-list, .trend-list { display: grid; margin-top: 14px; border-top: 1px solid var(--line); }
+.worth-list:empty, .trend-list:empty { display: none; }
+.worth-list li, .trend-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.worth-list .row-title { font-weight: 500; color: var(--text-2); }
+.trend-arrow { font-size: 0.75em; margin-right: 6px; vertical-align: 0.12em; }
+.trend-arrow.up, .trend-chg.up { color: var(--red); }
+.trend-arrow.down, .trend-chg.down { color: var(--lime); }
+.trend-val { display: grid; justify-items: end; gap: 1px; }
+.trend-chg { font-size: 13px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.trend-chart { margin-top: 12px; }
+.trend-chart[hidden] { display: none; }
+.trend-readout { font-size: 14px; font-weight: 600; color: var(--text-2); min-height: 1.45em; }
+.trend-bars {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  margin-top: 8px;
+}
+.trend-bar {
+  display: grid;
+  grid-template-rows: 120px auto;
+  justify-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.trend-bar .fill-box {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 120px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.trend-bar .fill {
+  --bar: #383838;
+  width: 100%;
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: var(--bar);
+  transition: height 0.4s ease;
+}
+.trend-bar:hover .fill { --bar: #4a4a4a; }
+.trend-bar.is-current .fill { --bar: var(--lime); }
+.trend-bar.is-current { color: var(--text); }
+/* A month still in progress: striped, so it does not read as a full month. */
+.trend-bar.is-partial .fill {
+  background: repeating-linear-gradient(135deg, var(--bar) 0 5px, transparent 5px 8px);
+  box-shadow: inset 0 0 0 2px var(--bar);
+}
+.trend-bar:focus-visible { outline: none; }
+.trend-bar:focus-visible .fill-box { outline: 2px solid var(--lime); outline-offset: 2px; border-radius: 4px; }
 
 /* ---------- paychecks ---------- */
 

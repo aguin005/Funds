@@ -246,6 +246,79 @@ export function categorySummary(state, m) {
   return [...totals.values()];
 }
 
+/* ---------- spending trends ---------- */
+
+const monthOnly = (m) => {
+  const [y, mo] = parts(m);
+  return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'long' });
+};
+
+// Spending per category in month m, counting only days up to `through` when given.
+function spendingBy(state, m, through = null) {
+  const cats = state.categories && state.categories.length ? state.categories : DEFAULT_CATEGORIES;
+  const known = new Set(cats.map((c) => c.id));
+  const fallback = (cats.find((c) => c.id === 'other') || cats[cats.length - 1]).id;
+  const byCat = new Map(cats.map((c) => [c.id, 0]));
+  let total = 0;
+  for (const p of state.purchases || []) {
+    if (typeof p.date !== 'string' || p.date.slice(0, 7) !== m) continue;
+    if (through != null && Number(p.date.slice(8, 10)) > through) continue;
+    const id = known.has(p.cat) ? p.cat : fallback;
+    const amt = Number(p.amount) || 0;
+    byCat.set(id, byCat.get(id) + amt);
+    total += amt;
+  }
+  return { cats, byCat, total: round2(total) };
+}
+
+const change = (now, before) => ({
+  now: round2(now),
+  before: round2(before),
+  diff: round2(now - before),
+  pct: before > 0 ? (now - before) / before : null,
+});
+
+// Spending in month m against the month before, by category. While m is the current month,
+// both sides count only the days so far, so a half-finished month is compared fairly.
+export function spendingTrend(state, m, today = new Date()) {
+  const partial = m === monthKey(today);
+  const day = partial ? today.getDate() : null;
+  const prev = addMonths(m, -1);
+  const cur = spendingBy(state, m, day);
+  const old = spendingBy(state, prev, day == null ? null : Math.min(day, daysInMonth(prev)));
+  const rows = cur.cats
+    .map((c) => ({ id: c.id, name: c.name, limit: c.limit, ...change(cur.byCat.get(c.id) || 0, old.byCat.get(c.id) || 0) }))
+    .filter((r) => r.now > 0 || r.before > 0)
+    .sort((a, b) => b.now - a.now || b.before - a.before);
+  return {
+    month: m,
+    prev,
+    monthName: monthOnly(m),
+    prevName: monthOnly(prev),
+    partial,
+    day,
+    total: change(cur.total, old.total),
+    rows,
+  };
+}
+
+// Total spending for the n months ending with m. Leaves out months before Funds was in use.
+export function spendingHistory(state, m, n = 6, today = new Date()) {
+  const now = monthKey(today);
+  const firsts = [
+    ...Object.keys(state.budgets || {}),
+    ...(state.purchases || []).map((p) => (typeof p.date === 'string' ? p.date.slice(0, 7) : null)).filter(Boolean),
+  ].sort();
+  const first = firsts[0] || m;
+  const out = [];
+  for (let i = n - 1; i >= 0; i -= 1) {
+    const k = addMonths(m, -i);
+    if (monthDiff(first, k) < 0) continue;
+    out.push({ month: k, total: spendingBy(state, k).total, partial: k === now });
+  }
+  return out;
+}
+
 // Budget and bills for month m, before any money carries in from the month before.
 function monthCore(state, m) {
   const base = getBudget(state.budgets, m);
@@ -632,6 +705,8 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
   if (over.length) {
     add('warn', over.length === 1 ? `${over[0].name} is over its limit` : `${over.length} categories are over their limits`, `${over.map((c) => `${c.name}: ${fmt(c.spent)} of ${fmt(c.limit)}`).join(', ')}. Ease off for the rest of the month, or raise the limit if it was too tight.`);
   }
+  // Categories that already have a spending tip, so the trend tip does not repeat them.
+  const flagged = new Set(over.map((c) => c.id));
   if (m === current) {
     const day = today.getDate();
     const dim = daysInMonth(m);
@@ -639,6 +714,7 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
       for (const c of cats.filter((x) => x.limit > 0 && x.spent > 0 && x.spent <= x.limit)) {
         const projected = (c.spent / day) * dim;
         if (projected > c.limit * 1.1) {
+          flagged.add(c.id);
           const perDay = (c.limit - c.spent) / (dim - day + 1);
           add('tip', `${c.name} is on pace for ${fmt(projected)}`, `You have spent ${fmt(c.spent)} of ${fmt(c.limit)} so far. About ${fmt(perDay)} a day for the rest of the month keeps it within the limit.`);
         }
@@ -648,6 +724,21 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
   const planned = cats.reduce((t, c) => t + (c.limit > 0 ? c.limit : 0), 0);
   if (B > 0 && planned > 0 && T + planned > B) {
     add('warn', 'Bills and spending limits are more than your budget', `Bills (${fmt(T)}) plus spending limits (${fmt(planned)}) come to ${fmt(T + planned)}, ${fmt(T + planned - B)} over your ${fmt(B)} budget. Lower a limit or add to this month's budget.`);
+  }
+
+  // The category that grew the most since last month, compared over the same days.
+  if (monthDiff(m, current) >= 0) {
+    const tr = spendingTrend(state, m, today);
+    const up = tr.rows
+      .filter((r) => r.before >= 20 && r.diff >= 25 && r.pct >= 0.25 && !flagged.has(r.id))
+      .sort((a, b) => b.diff - a.diff)[0];
+    if (up) {
+      const vs = tr.partial
+        ? `${fmt(up.now)} so far, against ${fmt(up.before)} by this point in ${tr.prevName}.`
+        : `${fmt(up.now)} in ${tr.monthName}, against ${fmt(up.before)} in ${tr.prevName}.`;
+      const advice = up.limit > 0 ? ` Your limit is ${fmt(up.limit)}.` : ` A monthly limit for ${up.name} in Spending helps keep it in check.`;
+      add('tip', `${up.name} up ${Math.round(up.pct * 100)}% from ${tr.prevName}`, vs + advice);
+    }
   }
 
   // Roth IRA contributions.
