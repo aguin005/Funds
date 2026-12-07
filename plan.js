@@ -2,7 +2,7 @@
 // paycheck planning and savings goals. Pure functions, no DOM.
 
 import {
-  HAS_BALANCE, addMonths, monthDiff, daysInMonth, monthlyInterest, monthSummary,
+  HAS_BALANCE, addMonths, monthDiff, daysInMonth, monthlyInterest, monthSummary, bnplRemaining, isActive,
 } from './logic.js?v=9';
 
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -22,6 +22,8 @@ export function balanceAfterPaid(e) {
   if (e.type === 'savings') {
     return round2(balance + (Number(e.payment) || 0) + monthlyInterest(balance, e.apy));
   }
+  // A Roth IRA's value grows by the contribution. Market gains are not guessed.
+  if (e.type === 'roth') return round2(balance + (Number(e.payment) || 0));
   return null;
 }
 
@@ -85,9 +87,12 @@ function simulate(debts, { strategy, extra, start, paidNow }) {
  * expenses: all expenses; cards and loans with a balance and a payment are planned.
  * Returns null when there is no debt to plan.
  */
+const endedBy = (e, m) => !!e.end && monthDiff(e.end, m) > 0;
+const isPlanned = (e, start) => HAS_BALANCE.includes(e.type) && e.balance > 0 && e.payment > 0 && !endedBy(e, start);
+
 export function debtPlan(expenses, { strategy = 'avalanche', extra = 0, start, paidNow = {} }) {
   const debts = expenses
-    .filter((e) => HAS_BALANCE.includes(e.type) && e.balance > 0 && e.payment > 0 && !(e.end && monthDiff(e.end, start) > 0))
+    .filter((e) => isPlanned(e, start))
     .map((e) => ({ id: e.id, name: e.name, balance: Number(e.balance), apr: Number(e.apr) || 0, min: Number(e.payment) }));
   if (!debts.length) return null;
   const plan = simulate(debts, { strategy, extra: Math.max(0, Number(extra) || 0), start, paidNow });
@@ -188,4 +193,96 @@ export function goalProgress(goal, state, now) {
     out.eta = k < 600 ? addMonths(now, k - 1) : null;
   }
   return out;
+}
+
+/* ---------- net worth ---------- */
+
+const owned = (e) => Math.max(0, Number(e.balance) || 0);
+
+// Pay later money still owed in month m. `done` means this month's payment is already made.
+function bnplOwed(e, m, done) {
+  if (!(e.payment > 0)) return 0;
+  return round2(e.payment * Math.max(0, bnplRemaining(e, m) - (done ? 1 : 0)));
+}
+
+// What you own (savings and Roth IRA balances) minus what you owe (cards, loans, pay later plans).
+export function netWorth(state, m) {
+  const paid = (state.paid && state.paid[m]) || {};
+  const parts = { savings: 0, roth: 0, cards: 0, loans: 0, bnpl: 0 };
+  let tracked = false;
+  for (const e of state.expenses) {
+    if (endedBy(e, m)) continue;
+    if (e.type === 'bnpl') {
+      parts.bnpl += bnplOwed(e, m, !!paid[e.id] && isActive(e, m));
+      tracked = true;
+      continue;
+    }
+    const key = { savings: 'savings', roth: 'roth', credit: 'cards', loan: 'loans' }[e.type];
+    if (!key || e.balance == null || e.balance === '') continue;
+    parts[key] += owned(e);
+    tracked = true;
+  }
+  for (const k of Object.keys(parts)) parts[k] = round2(parts[k]);
+  const assets = round2(parts.savings + parts.roth);
+  const debts = round2(parts.cards + parts.loans + parts.bnpl);
+  return { assets, debts, value: round2(assets - debts), parts, tracked };
+}
+
+// Net worth over time: months you used Funds (from saved snapshots), now, then a projection
+// for the months ahead from your payoff plan, savings transfers, savings interest,
+// Roth IRA contributions and pay later plans. Investment returns are not guessed.
+export function netWorthSeries(state, now, { ahead = 12, back = 12 } = {}) {
+  const current = netWorth(state, now);
+  const snaps = state.worth || {};
+  const past = [];
+  const keys = Object.keys(snaps).filter((k) => /^\d{4}-\d{2}$/.test(k) && monthDiff(k, now) > 0).sort();
+  if (keys.length) {
+    const earliest = addMonths(now, -back);
+    const start = monthDiff(earliest, keys[0]) > 0 ? keys[0] : earliest;
+    let last = null;
+    for (const k of keys) if (monthDiff(k, start) >= 0) last = snaps[k];
+    for (let k = start; monthDiff(k, now) > 0; k = addMonths(k, 1)) {
+      if (snaps[k]) last = snaps[k];
+      if (last) {
+        const assets = round2(Number(last.assets) || 0);
+        const debts = round2(Number(last.debts) || 0);
+        past.push({ month: k, value: round2(assets - debts), assets, debts, kind: 'past', saved: !!snaps[k] });
+      }
+    }
+  }
+
+  const paidNow = (state.paid && state.paid[now]) || {};
+  const plan = debtPlan(state.expenses, {
+    strategy: state.settings?.strategy,
+    extra: state.settings?.planExtra || 0,
+    start: now,
+    paidNow,
+  });
+  const live = state.expenses.filter((e) => !endedBy(e, now));
+  const accounts = live
+    .filter((e) => (e.type === 'savings' || e.type === 'roth') && (owned(e) > 0 || e.payment > 0))
+    .map((e) => ({ e, bal: owned(e) }));
+  // Cards and loans left out of the payoff plan (no payment) keep growing with interest.
+  const stuck = live
+    .filter((e) => HAS_BALANCE.includes(e.type) && owned(e) > 0 && !isPlanned(e, now))
+    .map((e) => ({ e, bal: owned(e) }));
+  const timeline = plan ? plan.timeline : null;
+  const future = [];
+  for (let k = 0; k <= ahead; k += 1) {
+    const m = addMonths(now, k);
+    for (const a of accounts) {
+      if (k === 0 && paidNow[a.e.id]) continue;
+      const interest = a.e.type === 'savings' ? monthlyInterest(a.bal, a.e.apy) : 0;
+      a.bal = round2(a.bal + (isActive(a.e, m) ? Number(a.e.payment) || 0 : 0) + interest);
+    }
+    for (const d of stuck) d.bal = round2(d.bal * (1 + (Number(d.e.apr) || 0) / 1200));
+    if (k === 0) continue;
+    const planned = timeline ? (timeline[k + 1] || timeline[timeline.length - 1]).value : 0;
+    const bnpl = live.filter((e) => e.type === 'bnpl').reduce((t, e) => t + bnplOwed(e, m, isActive(e, m)), 0);
+    const assets = round2(accounts.reduce((t, a) => t + a.bal, 0));
+    const debts = round2(planned + stuck.reduce((t, d) => t + d.bal, 0) + bnpl);
+    future.push({ month: m, value: round2(assets - debts), assets, debts, kind: 'ahead' });
+  }
+  const points = [...past, { month: now, value: current.value, assets: current.assets, debts: current.debts, kind: 'now' }, ...future];
+  return { current, points, nowIndex: past.length, ahead: future[future.length - 1] || null, since: past.length ? past[0] : null };
 }

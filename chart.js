@@ -19,6 +19,7 @@ function el(name, attrs = {}) {
  *   start: number            (step mode: value before the first point)
  *   points: [{ value, label }],
  *   marker: index | null     (a dot, for example today)
+ *   splitAt: index | null    (line mode: points after it are a projection, drawn dashed)
  *   color: CSS color,
  *   summary: string          (accessible description)
  * }
@@ -68,7 +69,15 @@ export function renderChart(container, series, handlers, opts = {}) {
     });
     d += ` L${w - PAD_X},${y(prev)}`;
   } else {
-    d = series.points.map((p, i) => `${i ? 'L' : 'M'}${xAt(i)},${y(p.value)}`).join(' ');
+    const path = (from, to) => series.points.slice(from, to + 1)
+      .map((p, j) => `${j ? 'L' : 'M'}${xAt(from + j)},${y(p.value)}`).join(' ');
+    const split = series.splitAt;
+    if (split != null && split >= 0 && split < n - 1) {
+      d = path(0, split);
+      svg.append(el('path', { d: path(split, n - 1), class: 'chart-line chart-ahead', stroke: series.color }));
+    } else {
+      d = path(0, n - 1);
+    }
   }
   const line = el('path', { d, class: 'chart-line', stroke: series.color });
   svg.append(line);

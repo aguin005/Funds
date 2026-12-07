@@ -231,6 +231,19 @@
           <ul class="recs" id="recs"></ul>
         </section>
 
+        <section id="worthSection" aria-labelledby="worthTitle">
+          <h2 class="section-title" id="worthTitle">Net worth</h2>
+          <div class="plan-head">
+            <p class="plan-big" id="worthBig"></p>
+            <p class="delta" id="worthDelta"></p>
+            <p class="plan-sub" id="worthSub"></p>
+          </div>
+          <div class="chart plan-chart" id="worthChart" tabindex="0" aria-describedby="chartHelp" hidden></div>
+          <p class="sr-only" id="worthReadout" aria-live="polite"></p>
+          <p class="chart-key" id="worthKey" hidden><span class="key-line"></span>So far <span class="key-line dashed"></span>Ahead, with your payments and savings</p>
+          <ul class="worth-list" id="worthList"></ul>
+        </section>
+
         <section id="planSection" aria-labelledby="planTitle">
           <h2 class="section-title" id="planTitle">Debt-free plan</h2>
           <div class="plan-head">
@@ -251,6 +264,19 @@
       </div>
 
       <div class="col">
+        <section id="trendSection" aria-labelledby="trendTitle">
+          <h2 class="section-title" id="trendTitle">Spending trends</h2>
+          <div class="plan-head">
+            <p class="plan-big" id="trendBig"></p>
+            <p class="plan-sub" id="trendSub"></p>
+          </div>
+          <div class="trend-chart" id="trendChart" hidden>
+            <p class="trend-readout" id="trendReadout" aria-live="polite"></p>
+            <div class="trend-bars" id="trendBars" role="group" aria-label="Spending by month"></div>
+          </div>
+          <ul class="trend-list" id="trendList"></ul>
+        </section>
+
         <section aria-labelledby="payTitle">
           <div class="section-head">
             <h2 class="section-title" id="payTitle">Paychecks</h2>
@@ -410,17 +436,17 @@
         <select name="renewMonth" id="renewMonth"></select>
       </label>
 
-      <div class="row" data-show="credit loan savings">
+      <div class="row" data-show="credit loan savings roth">
         <label class="field">
           <span class="label" id="balanceLabel">Current balance</span>
           <input name="balance" inputmode="decimal" autocomplete="off" placeholder="0.00">
         </label>
-        <label class="field">
+        <label class="field" data-show="credit loan savings">
           <span class="label" id="rateLabel">APR %</span>
           <input name="apr" inputmode="decimal" autocomplete="off" placeholder="24.99">
         </label>
       </div>
-      <p class="muted small" data-show="credit loan savings" id="balanceHint">Marking it paid updates the balance for you.</p>
+      <p class="muted small" data-show="credit loan savings roth" id="balanceHint">Marking it paid updates the balance for you.</p>
 
       <label class="field" data-show="credit">
         <span class="label">Credit limit</span>
