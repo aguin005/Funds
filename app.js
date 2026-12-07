@@ -4,15 +4,15 @@ import {
   moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
-} from './logic.js?v=9';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=9';
-import { renderChart } from './chart.js?v=9';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=9';
-import { suggestNames, guessType } from './suggest.js?v=9';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=9';
-import { encodeQR, byteCapacity } from './qr.js?v=9';
-import { createKeypad, padDisplay } from './keypad.js?v=9';
-import { enableSwipe } from './swipe.js?v=9';
+} from './logic.js?v=10';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=10';
+import { renderChart } from './chart.js?v=10';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=10';
+import { suggestNames, guessType } from './suggest.js?v=10';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=10';
+import { encodeQR, byteCapacity } from './qr.js?v=10';
+import { createKeypad, padDisplay } from './keypad.js?v=10';
+import { enableSwipe } from './swipe.js?v=10';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
