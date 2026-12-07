@@ -3,16 +3,16 @@ import {
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
   moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
-  DEFAULT_CATEGORIES, categorySummary,
-} from './logic.js?v=8';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=8';
-import { renderChart } from './chart.js?v=8';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress } from './plan.js?v=8';
-import { suggestNames, guessType } from './suggest.js?v=8';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=8';
-import { encodeQR, byteCapacity } from './qr.js?v=8';
-import { createKeypad, padDisplay } from './keypad.js?v=8';
-import { enableSwipe } from './swipe.js?v=8';
+  DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice,
+} from './logic.js?v=9';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=9';
+import { renderChart } from './chart.js?v=9';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress } from './plan.js?v=9';
+import { suggestNames, guessType } from './suggest.js?v=9';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=9';
+import { encodeQR, byteCapacity } from './qr.js?v=9';
+import { createKeypad, padDisplay } from './keypad.js?v=9';
+import { enableSwipe } from './swipe.js?v=9';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -30,6 +30,8 @@ const blank = () => ({
   categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   goals: [],
   paySchedule: null,
+  // What happened to each ended month's leftover money, by month.
+  rollovers: {},
   settings: {
     strategy: 'avalanche',
     currency: 'USD',
@@ -42,6 +44,9 @@ const blank = () => ({
     chartRange: '1M',
     planExtra: 0,
     lastCat: null,
+    // 'carry' moves each ended month's leftover into the next month on its own, from rolloverFrom on.
+    rollover: 'ask',
+    rolloverFrom: null,
   },
 });
 
@@ -63,6 +68,7 @@ function normalize(d) {
     categories: cats.length ? cats : b.categories,
     goals: Array.isArray(d.goals) ? d.goals.filter((g) => g && g.id && g.name && Number(g.target) > 0) : [],
     paySchedule: isObj(d.paySchedule) ? d.paySchedule : null,
+    rollovers: isObj(d.rollovers) ? d.rollovers : {},
     settings: { ...b.settings, ...(isObj(d.settings) ? d.settings : {}) },
   };
 }
@@ -358,6 +364,7 @@ function heroDefault() {
   setHeroLabel(s.remaining < 0 ? 'Over budget by' : 'Left after expenses', s.remaining < 0);
   showHeroValue(s.remaining, true);
   $('#scrubReadout').textContent = '';
+  safely('day line', () => renderDayLine(s));
 
   if (series && series.mode === 'line') {
     const first = series.points[0];
@@ -422,6 +429,7 @@ function onScrub(i) {
       ...p.items.map((e) => `${e.name} −${fmt(e.payment)}`),
       ...(p.buys || []).map((b) => `${b.note || catName(b.cat)} −${fmt(b.amount)}`),
     ];
+    if (p.moved) bits.push(`${movedLabel(view, p.rollover)} ${p.moved > 0 ? '−' : '+'}${fmt(Math.abs(p.moved))}`);
     detail = bits.length ? bits.slice(0, 2).join(', ') + (bits.length > 2 ? ` and ${bits.length - 2} more` : '') : 'Nothing due this day';
   } else {
     label = `Left in ${monthLabel(p.month)}`;
@@ -468,11 +476,12 @@ function render() {
 
   $('#budgetValue').textContent = fmt(s.budget.amount);
   const extras = [];
+  if (s.budget.carry) extras.push(`${s.budget.carry > 0 ? '+' : '−'}${fmt(Math.abs(s.budget.carry))} from ${monthName(addMonths(view, -1))}`);
   if (s.budget.adjust) extras.push(`${s.budget.adjust > 0 ? '+' : '−'}${fmt(Math.abs(s.budget.adjust))} this month`);
   if (s.budget.rewards) extras.push(`+${fmt(s.budget.rewards)} cash back`);
   $('#budgetFrom').textContent = extras.length
     ? extras.join(', ')
-    : s.budget.from && s.budget.from !== view ? `Carried over from ${monthLabel(s.budget.from)}` : '';
+    : s.budget.from && s.budget.from !== view ? `Set in ${monthLabel(s.budget.from)}` : '';
 
   const planned = state.categories.reduce((t, c) => t + (c.limit > 0 ? c.limit : 0), 0);
   $('#spentValue').textContent = fmt(s.spent);
@@ -483,6 +492,7 @@ function render() {
   $('#paidValue').textContent = `${fmt(s.paid)} paid so far`;
   $('#countValue').textContent = s.items.length ? String(s.items.length) : '';
 
+  safely('leftover card', renderLeftoverCard);
   safely('recommendations', () => renderRecs());
   safely('bills', () => renderList(s));
   safely('spending', () => renderSpending(s));
@@ -1371,6 +1381,230 @@ $('#removeBtn').addEventListener('click', () => {
   removeExpense(id);
 });
 
+/* ---------- daily allowance and month-end leftover ---------- */
+
+const leftoverDialog = $('#leftoverDialog');
+let leftoverMonth = null;
+let leftoverReturn = null;
+
+const goalById = (id) => state.goals.find((g) => g.id === id);
+const goalNameOf = (r) => goalById(r.goal)?.name || r.name || 'a goal';
+
+// Where a month's leftover went, for the chart readout on its last day.
+function movedLabel(m, r) {
+  if (!r) return '';
+  return r.to === 'goal' ? `To ${goalNameOf(r)}` : `Carried to ${monthName(addMonths(m, 1))}`;
+}
+
+// A day's amount, in whole units once it reaches 10.
+const dayAmount = (n) => (n >= 10 ? fmtWhole(Math.floor(n)) : fmt(n));
+
+// What happened to an ended month's leftover, or null when there is nothing to say.
+function leftoverStatus(m, s) {
+  if (!s.budget.from) return null;
+  const L = s.leftover;
+  const r = s.rollover;
+  if (r && r.to === 'goal') return `Added ${fmt(r.amount)} to ${goalNameOf(r)}`;
+  if (Math.abs(L) < 0.01) return null;
+  const next = monthName(addMonths(m, 1));
+  if (!r) return L > 0 ? `Ended with ${fmt(L)} left. Carry it over or save it` : `Ended ${fmt(-L)} over budget. Choose what happens`;
+  if (r.to === 'next') {
+    const how = r.auto ? ' automatically' : '';
+    return L > 0 ? `Carried ${fmt(L)} to ${next}${how}` : `Carried ${fmt(-L)} of overspending to ${next}${how}`;
+  }
+  return L > 0 ? `${fmt(L)} stays in ${monthName(m)}` : `Overspending stays in ${monthName(m)}`;
+}
+
+// Under the big number: how much is safe to spend each day, or for an ended month, where its leftover went.
+function renderDayLine(s) {
+  const per = $('#perDay');
+  const line = $('#leftoverLine');
+  per.hidden = true;
+  line.hidden = true;
+  const a = dailyAllowance(s.remaining, view);
+  if (a) {
+    if (s.budget.amount > 0 && s.remaining > 0) {
+      per.hidden = false;
+      per.innerHTML = a.days === 1
+        ? `<strong>${esc(dayAmount(s.remaining))}</strong> left to spend today`
+        : `<strong>${esc(dayAmount(a.perDay))}</strong> a day for ${a.days} days`;
+    }
+    return;
+  }
+  const text = leftoverStatus(view, s);
+  if (text) {
+    line.hidden = false;
+    line.innerHTML = `<span>${esc(text)}</span>${ICONS.chev}`;
+  }
+}
+
+// On Home in the current month: last month ended and nobody has said what to do with what is left.
+function renderLeftoverCard() {
+  const card = $('#leftoverCard');
+  const now = monthKey();
+  const prev = addMonths(now, -1);
+  const ps = view === now ? monthSummary(state, prev) : null;
+  const show = !!ps && !ps.rollover && !!ps.budget.from && Math.abs(ps.leftover) >= 0.01;
+  card.hidden = !show;
+  if (!show) return;
+  const L = ps.leftover;
+  const pm = monthName(prev);
+  const nm = monthName(now);
+  $('#leftoverCardTitle').textContent = L > 0 ? `${pm} ended with ${fmt(L)} left` : `${pm} went ${fmt(-L)} over budget`;
+  $('#leftoverCardSub').textContent = L > 0
+    ? `Carry it into ${nm} or put it toward a goal.`
+    : `Carry it into ${nm} so this month's budget covers it, or leave it in ${pm}.`;
+  $('#leftoverCarry').textContent = `Carry to ${nm}`;
+}
+
+function choiceHTML({ key, title, sub, on = false, isNew = false }) {
+  return `
+    <li>
+      <button class="choice${isNew ? ' new' : ''}" type="button" data-choice="${esc(key)}"${isNew ? '' : ` aria-pressed="${on}"`}>
+        <span class="choice-mark">${isNew ? ICONS.plus : ICONS.check}</span>
+        <span class="row-text"><span class="row-title">${esc(title)}</span><span class="row-sub">${esc(sub)}</span></span>
+      </button>
+    </li>`;
+}
+
+function renderLeftover() {
+  const m = leftoverMonth;
+  const s = monthSummary(state, m);
+  const L = s.leftover;
+  const r = s.rollover;
+  const name = monthName(m);
+  const next = monthName(addMonths(m, 1));
+  $('#leftoverTitle').textContent = L < 0 ? `${name} overspending` : `${name} leftover`;
+  const amt = $('#leftoverAmount');
+  amt.textContent = fmt(Math.abs(L));
+  amt.classList.toggle('is-negative', L < 0);
+  const minus = [`${fmt(s.total)} in bills`];
+  if (s.spent) minus.push(`${fmt(s.spent)} spent`);
+  $('#leftoverBreak').textContent = `${fmt(s.budget.amount)} budget minus ${minus.join(' and ')}.`;
+
+  const items = [choiceHTML({
+    key: 'next',
+    title: `Carry to ${next}`,
+    sub: `${L >= 0 ? `Adds ${fmt(L)} to` : `Takes ${fmt(-L)} out of`} ${next}'s budget${r && r.auto ? '. Happens on its own with Carry over on' : ''}`,
+    on: !!r && r.to === 'next',
+  })];
+  if (L > 0) {
+    const now = monthKey();
+    for (const g of state.goals) {
+      const p = goalProgress(g, state, now);
+      const sent = !!r && r.to === 'goal' && r.goal === g.id;
+      items.push(choiceHTML({
+        key: `goal:${g.id}`,
+        title: `Add to ${g.name}`,
+        sub: sent
+          ? `Added ${fmt(r.amount)}, now ${fmt(p.current)} of ${fmt(p.target)}`
+          : `${fmt(p.current)} of ${fmt(p.target)}${p.acct ? `. Adds to ${p.acct.name}` : ''}`,
+        on: sent,
+      }));
+    }
+    if (!state.goals.length) items.push(choiceHTML({ key: 'new-goal', title: 'Start a savings goal', sub: 'Then add this money to it', isNew: true }));
+  }
+  items.push(choiceHTML({ key: 'keep', title: `Leave it in ${name}`, sub: 'Nothing moves', on: !!r && r.to === 'keep' }));
+  $('#leftoverChoices').innerHTML = items.join('');
+  $('#leftoverAuto').checked = state.settings.rollover === 'carry';
+}
+
+function openLeftover(m) {
+  if (monthDiff(m, monthKey()) <= 0) return;
+  leftoverMonth = m;
+  renderLeftover();
+  if (!leftoverDialog.open) leftoverDialog.showModal();
+}
+
+// Take back a goal transfer made with a month's leftover.
+function reverseRollover(r) {
+  if (!r || r.to !== 'goal' || !(r.amount > 0)) return;
+  const acct = r.acct ? state.expenses.find((e) => e.id === r.acct) : null;
+  if (acct) {
+    acct.balance = round2((Number(acct.balance) || 0) - r.amount);
+    return;
+  }
+  const g = goalById(r.goal);
+  if (g && !g.savingsId) g.saved = round2(Math.max(0, (Number(g.saved) || 0) - r.amount));
+}
+
+function setRollover(m, choice) {
+  const s = monthSummary(state, m);
+  const L = s.leftover;
+  const cur = s.rollover;
+  if (cur && cur.to === choice.to && (choice.to !== 'goal' || cur.goal === choice.goal)) return;
+  const name = monthName(m);
+  const next = monthName(addMonths(m, 1));
+  let msg;
+  if (choice.to === 'next') {
+    msg = L >= 0 ? `Carried ${fmt(L)} to ${next}` : `${next}'s budget is ${fmt(-L)} lower to cover ${name}`;
+  } else if (choice.to === 'goal') {
+    const g = goalById(choice.goal);
+    if (!g || !(L > 0)) return;
+    msg = `Added ${fmt(L)} to ${g.name}`;
+  } else {
+    msg = L >= 0 ? `${fmt(L)} stays in ${name}` : `Overspending stays in ${name}`;
+  }
+  withUndo(msg, () => {
+    reverseRollover(state.rollovers[m]);
+    if (choice.to === 'goal') {
+      const g = goalById(choice.goal);
+      const acct = g.savingsId ? state.expenses.find((e) => e.id === g.savingsId && e.type === 'savings') : null;
+      const amount = round2(L);
+      if (acct) acct.balance = round2((Number(acct.balance) || 0) + amount);
+      else g.saved = round2((Number(g.saved) || 0) + amount);
+      state.rollovers[m] = { to: 'goal', goal: g.id, name: g.name, amount, acct: acct ? acct.id : null };
+    } else {
+      state.rollovers[m] = { to: choice.to };
+    }
+  });
+}
+
+// Carry over every month on its own. Turning it off keeps the carries that already happened.
+function setAutoCarry(on, from = null) {
+  const now = monthKey();
+  withUndo(on ? 'Leftover money now carries over each month' : 'Carry over turned off', () => {
+    if (on) {
+      state.settings.rollover = 'carry';
+      state.settings.rolloverFrom = from && monthDiff(from, now) > 0 ? from : now;
+      return;
+    }
+    const first = state.settings.rolloverFrom || Object.keys(state.budgets).sort()[0] || now;
+    for (let k = first; monthDiff(k, now) > 0; k = addMonths(k, 1)) {
+      const c = rolloverChoice(state, k);
+      if (c && c.auto) state.rollovers[k] = { to: 'next' };
+    }
+    state.settings.rollover = 'ask';
+    state.settings.rolloverFrom = null;
+  });
+}
+
+$('#leftoverChoices').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-choice]');
+  if (!btn) return;
+  const key = btn.dataset.choice;
+  const m = leftoverMonth;
+  closeDialog(leftoverDialog);
+  if (key === 'new-goal') {
+    leftoverReturn = m;
+    openGoal();
+  } else if (key.startsWith('goal:')) {
+    setRollover(m, { to: 'goal', goal: key.slice(5) });
+  } else {
+    setRollover(m, { to: key });
+  }
+});
+
+$('#leftoverAuto').addEventListener('change', (ev) => {
+  const m = leftoverMonth;
+  closeDialog(leftoverDialog);
+  setAutoCarry(ev.target.checked, m);
+});
+$('#rolloverSwitch').addEventListener('change', (ev) => setAutoCarry(ev.target.checked));
+$('#leftoverCarry').addEventListener('click', () => setRollover(addMonths(monthKey(), -1), { to: 'next' }));
+$('#leftoverOptions').addEventListener('click', () => openLeftover(addMonths(monthKey(), -1)));
+$('#leftoverLine').addEventListener('click', () => openLeftover(view));
+
 /* ---------- budget sheet ---------- */
 
 const budgetDialog = $('#budgetDialog');
@@ -1381,13 +1615,21 @@ function renderBudgetSheet() {
   const name = monthName(view);
   $('#budgetTitle').textContent = `${name} budget`;
   $('#budgetTotal').textContent = fmt(s.budget.amount);
+  const prev = addMonths(view, -1);
   let breakdown = `${fmt(s.budget.base)} monthly budget`;
+  if (s.budget.carry) breakdown += ` ${s.budget.carry > 0 ? '+' : '−'} ${fmt(Math.abs(s.budget.carry))} from ${monthName(prev)}`;
   if (s.budget.adjust) breakdown += ` ${s.budget.adjust > 0 ? '+' : '−'} ${fmt(Math.abs(s.budget.adjust))} for ${name}`;
   if (s.budget.rewards) breakdown += ` + ${fmt(s.budget.rewards)} cash back`;
-  $('#budgetBreak').textContent = s.budget.adjust || s.budget.rewards
+  $('#budgetBreak').textContent = s.budget.adjust || s.budget.rewards || s.budget.carry
     ? breakdown
-    : s.budget.from && s.budget.from !== view ? `Monthly budget, carried over from ${monthLabel(s.budget.from)}` : 'Monthly budget';
-  $('#adjList').innerHTML = adjustmentsFor(state, view).map((a) => `
+    : s.budget.from && s.budget.from !== view ? `Monthly budget, set in ${monthLabel(s.budget.from)}` : 'Monthly budget';
+  const carryRow = s.budget.carry ? `
+    <li>
+      <span class="adj-amt ${s.budget.carry >= 0 ? 'up' : 'down'}">${s.budget.carry >= 0 ? '+' : '−'}${fmt(Math.abs(s.budget.carry))}</span>
+      <span class="adj-note">${esc(s.budget.carry >= 0 ? `Left over from ${monthName(prev)}` : `Overspent in ${monthName(prev)}`)}</span>
+      <button class="carry-btn" type="button" data-carry="${esc(prev)}">Change</button>
+    </li>` : '';
+  $('#adjList').innerHTML = carryRow + adjustmentsFor(state, view).map((a) => `
     <li>
       <span class="adj-amt ${a.amount >= 0 ? 'up' : 'down'}">${a.amount >= 0 ? '+' : '−'}${fmt(Math.abs(a.amount))}</span>
       <span class="adj-note">${esc(a.note || (a.amount >= 0 ? 'Added' : 'Subtracted'))}</span>
@@ -1404,6 +1646,12 @@ function openBudget() {
 }
 
 $('#adjList').addEventListener('click', (ev) => {
+  const carry = ev.target.closest('[data-carry]');
+  if (carry) {
+    closeDialog(budgetDialog);
+    openLeftover(carry.dataset.carry);
+    return;
+  }
   const btn = ev.target.closest('[data-adj]');
   if (!btn) return;
   withUndo('Change removed', () => {
@@ -1732,6 +1980,14 @@ goalForm.addEventListener('submit', (ev) => {
   toast(editingGoal ? 'Goal saved' : `Added ${name}`);
 });
 
+// A goal started from the leftover sheet goes back to it, saved or not.
+goalDialog.addEventListener('close', () => {
+  if (!leftoverReturn) return;
+  const m = leftoverReturn;
+  leftoverReturn = null;
+  openLeftover(m);
+});
+
 $('#goalDelete').addEventListener('click', () => {
   const g = state.goals.find((x) => x.id === editingGoal);
   if (!g) return;
@@ -1755,6 +2011,11 @@ function renderSettings() {
     : 'Avalanche: pay off the highest APR first to pay the least interest.';
   $('#currency').value = currency;
   $('#hideSwitch').checked = hidden;
+  const carrying = state.settings.rollover === 'carry';
+  $('#rolloverSwitch').checked = carrying;
+  $('#rolloverHelp').textContent = carrying && state.settings.rolloverFrom
+    ? `From ${monthLabel(state.settings.rolloverFrom)} on, what is left, or overspent, moves into the next month when a month ends.`
+    : 'When a month ends, what is left, or overspent, moves into the next month. When off, Home asks you each month.';
   $('#paySettingSub').textContent = describeSchedule(state.paySchedule);
   const limitInput = $('#rothLimit');
   const year = Number(view.slice(0, 4));
@@ -2240,7 +2501,7 @@ watchWidth($('#planChart'), () => { if (planSeries) renderPlan(); });
 
 /* ---------- dialogs close on backdrop tap and close buttons ---------- */
 
-for (const d of [expenseDialog, budgetDialog, padDialog, catDialog, calendarDialog, typeDialog, goalDialog, payDialog, sendDialog, receiveDialog, importDialog]) {
+for (const d of [expenseDialog, budgetDialog, leftoverDialog, padDialog, catDialog, calendarDialog, typeDialog, goalDialog, payDialog, sendDialog, receiveDialog, importDialog]) {
   d.addEventListener('click', (ev) => {
     if (ev.target === d || ev.target.closest('[data-close]')) closeDialog(d);
   });

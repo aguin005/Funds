@@ -29,7 +29,7 @@ No account, no ads and no bank login. Everything you enter stays on your phone.
 ## Features
 
 ### See what's left at a glance
-One big number shows your budget minus your bills and spending. The chart steps down on each due date and purchase, so you can drag across it to see where you will be on any day. Switch to 3M, 6M or 1Y to look ahead.
+One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day for the rest of the month, like "$37 a day for 25 days". The chart steps down on each due date and purchase, so you can drag across it to see where you will be on any day. Switch to 3M, 6M or 1Y to look ahead.
 
 ### Every kind of bill in one list
 Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills, monthly and yearly subscriptions, savings and Roth IRA contributions. Start typing a name like Netflix or Chase and Funds fills in the type for you.
@@ -39,6 +39,9 @@ Swipe a bill right to mark it paid. Card and loan balances drop by your payment,
 
 ### Log a purchase in two taps
 A big keypad and category chips make logging lunch or gas fast. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over.
+
+### Roll leftover money forward
+When a month ends, Funds asks what to do with what is left: carry it into the new month, add it to a savings goal, or leave it where it is. Went over budget? Carry the difference forward so the new month covers it. Turn on **Carry over** in Settings and it happens on its own every month.
 
 ### Become debt-free sooner
 See the month you will be debt-free across all your cards and loans, using the avalanche or snowball method. Funds shows the order they get paid off and how much interest an extra monthly payment saves.
@@ -149,7 +152,7 @@ Then open http://localhost:8000.
 | `index.html` | Page layout, tabs and sheets |
 | `styles.css` | Black and lime theme, responsive layout |
 | `app.js` | UI, localStorage, import and export |
-| `logic.js` | Month math, spending, payoff math and the recommendation rules |
+| `logic.js` | Month math, spending, leftover carry over, daily allowance, payoff math and the recommendation rules |
 | `plan.js` | Debt-free plan, paychecks, goals and balance updates |
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
 | `chart.js` | The line chart you can drag across |
@@ -168,10 +171,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=8` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 8 to 9:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=9` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 9 to 10:
 
 ```bash
-sed -i 's/?v=8/?v=9/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v8/funds-v9/; s/const V = '8'/const V = '9'/" sw.js
+sed -i 's/?v=9/?v=10/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v9/funds-v10/; s/const V = '9'/const V = '10'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.
