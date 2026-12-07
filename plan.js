@@ -3,7 +3,7 @@
 
 import {
   HAS_BALANCE, addMonths, monthDiff, daysInMonth, monthlyInterest, monthSummary, bnplRemaining, isActive,
-} from './logic.js?v=9';
+} from './logic.js?v=10';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
