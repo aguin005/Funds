@@ -246,19 +246,81 @@ export function categorySummary(state, m) {
   return [...totals.values()];
 }
 
-export function monthSummary(state, m) {
+// Budget and bills for month m, before any money carries in from the month before.
+function monthCore(state, m) {
   const base = getBudget(state.budgets, m);
   const adjust = round2(adjustmentsFor(state, m).reduce((t, a) => t + (Number(a.amount) || 0), 0));
   const items = state.expenses.filter((e) => isActive(e, m));
   // Cash back adds to the month's budget unless the card is set to leave it out.
   const rewards = round2(items.filter((e) => e.cashbackToBudget !== false).reduce((t, e) => t + cashbackFor(e), 0));
-  const budget = { amount: round2(base.amount + adjust + rewards), base: base.amount, adjust, rewards, from: base.from };
+  return { base, adjust, rewards, items, own: round2(base.amount + adjust + rewards), total: round2(sum(items)) };
+}
+
+const spentIn = (state, m) => round2((state.purchases || []).reduce(
+  (t, p) => (typeof p.date === 'string' && p.date.slice(0, 7) === m ? t + (Number(p.amount) || 0) : t), 0,
+));
+
+/* ---------- month-end leftover ---------- */
+
+// What happens to month m's leftover once the month is over:
+// { to: 'next' } carries it (or the overspending) into the next month,
+// { to: 'goal', goal, amount } moved that amount to a savings goal,
+// { to: 'keep' } leaves it where it is. Null means nobody has chosen yet.
+// With "Carry over" on in Settings, ended months nobody chose for carry over on their own.
+export function rolloverChoice(state, m, now = monthKey()) {
+  if (monthDiff(m, now) <= 0) return null;
+  const own = state.rollovers && state.rollovers[m];
+  if (own && ['next', 'goal', 'keep'].includes(own.to)) return own;
+  const set = state.settings || {};
+  if (set.rollover === 'carry' && (!set.rolloverFrom || monthDiff(set.rolloverFrom, m) >= 0)
+    && getBudget(state.budgets, m).from) {
+    return { to: 'next', auto: true };
+  }
+  return null;
+}
+
+// Money carried into month m from the months before it (negative when they ran over).
+export function carryInto(state, m, now = monthKey()) {
+  const chain = [];
+  let k = addMonths(m, -1);
+  for (let guard = 0; guard < 1200; guard += 1) {
+    const c = rolloverChoice(state, k, now);
+    if (!c || c.to !== 'next') break;
+    chain.push(k);
+    k = addMonths(k, -1);
+  }
+  let carry = 0;
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    const c = monthCore(state, chain[i]);
+    carry = round2(c.own + carry - c.total - spentIn(state, chain[i]));
+  }
+  return carry;
+}
+
+export function monthSummary(state, m, opts = {}) {
+  const now = opts.now || monthKey();
+  const core = monthCore(state, m);
+  const carry = carryInto(state, m, now);
+  const budget = {
+    amount: round2(core.own + carry),
+    base: core.base.amount,
+    adjust: core.adjust,
+    rewards: core.rewards,
+    carry,
+    from: core.base.from,
+  };
+  const { items, total } = core;
   const skipped = state.expenses.filter((e) => isScheduled(e, m) && isSkipped(e, m));
   const paidMap = state.paid[m] || {};
-  const total = round2(sum(items));
   const paid = round2(sum(items.filter((e) => paidMap[e.id])));
   const purchases = purchasesIn(state, m);
   const spent = round2(purchases.reduce((t, p) => t + (Number(p.amount) || 0), 0));
+  // Money left after bills and everything logged, before anything moves out at month end.
+  const leftover = round2(budget.amount - total - spent);
+  const rollover = rolloverChoice(state, m, now);
+  let moved = 0;
+  if (rollover && rollover.to === 'next') moved = leftover;
+  else if (rollover && rollover.to === 'goal') moved = round2(Number(rollover.amount) || 0);
   return {
     budget,
     items,
@@ -271,17 +333,31 @@ export function monthSummary(state, m) {
     purchases,
     spent,
     committed: round2(total + spent),
-    // Money left after bills and everything logged so far.
-    remaining: round2(budget.amount - total - spent),
+    leftover,
+    rollover,
+    moved,
+    // Money left after bills, everything logged so far, and anything moved out at month end.
+    remaining: round2(leftover - moved),
   };
+}
+
+// Money left spread over the days left in month m, counting today.
+// Past months have no days left; future months use every day.
+export function dailyAllowance(remaining, m, today = new Date()) {
+  const ahead = monthDiff(monthKey(today), m);
+  if (ahead < 0) return null;
+  const dim = daysInMonth(m);
+  const days = ahead === 0 ? dim - today.getDate() + 1 : dim;
+  if (days <= 0) return null;
+  return { days, perDay: remaining > 0 ? Math.floor((remaining / days) * 100) / 100 : 0 };
 }
 
 /* ---------- chart timelines ---------- */
 
 // Money left through month m, day by day. Each payment comes out on its due day;
 // expenses without a due day come out at the start of the month.
-export function monthTimeline(state, m) {
-  const s = monthSummary(state, m);
+export function monthTimeline(state, m, now = monthKey()) {
+  const s = monthSummary(state, m, { now });
   const dim = daysInMonth(m);
   const byDay = Array.from({ length: dim + 1 }, () => []);
   for (const e of s.items) byDay[e.dueDay ? Math.min(e.dueDay, dim) : 0].push(e);
@@ -293,17 +369,19 @@ export function monthTimeline(state, m) {
   const points = [];
   for (let d = 1; d <= dim; d += 1) {
     const bought = buysByDay[d].reduce((t, p) => t + (Number(p.amount) || 0), 0);
-    left = round2(left - sum(byDay[d]) - bought);
-    points.push({ day: d, value: left, items: byDay[d], buys: buysByDay[d], bought: round2(bought) });
+    // Money moved out at month end (carried over or sent to a goal) leaves on the last day.
+    const moved = d === dim ? s.moved : 0;
+    left = round2(left - sum(byDay[d]) - bought - moved);
+    points.push({ day: d, value: left, items: byDay[d], buys: buysByDay[d], bought: round2(bought), moved, rollover: moved ? s.rollover : null });
   }
   return { start, undated: byDay[0], points };
 }
 
 // Money left after expenses for n months starting at `from`.
-export function monthsTimeline(state, from, n) {
+export function monthsTimeline(state, from, n, now = monthKey()) {
   return Array.from({ length: n }, (_, i) => {
     const m = addMonths(from, i);
-    const s = monthSummary(state, m);
+    const s = monthSummary(state, m, { now });
     return { month: m, value: s.remaining, total: s.total, budget: s.budget.amount };
   });
 }
@@ -359,11 +437,12 @@ const LEVEL_ORDER = { alert: 0, warn: 1, tip: 2, good: 3 };
 
 // opts.fmt lets the app pass a formatter that hides amounts.
 export function buildRecommendations(state, m, today = new Date(), opts = {}) {
-  const s = monthSummary(state, m);
+  const s = monthSummary(state, m, { now: monthKey(today) });
   const fmt = opts.fmt || moneyFormatter(state.settings.currency);
   const B = s.budget.amount;
   const T = s.total;
-  const R = s.remaining;
+  // What the month leaves, before any month-end move, so moving it never reads as running short.
+  const R = s.leftover;
   const recs = [];
   const add = (level, title, body) => recs.push({ level, title, body });
 
