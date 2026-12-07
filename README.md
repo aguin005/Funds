@@ -1,56 +1,141 @@
-# Website:
-https://aguin005.github.io/Funds/ 
+<p align="center">
+  <img src="docs/app-icon.png" width="128" height="128" alt="Funds app icon: a lime green f on black">
+</p>
 
-# Funds
+<h1 align="center">Funds</h1>
 
-A minimal monthly budget app for credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, bills, subscriptions and everyday spending. Black and lime, mobile first, and it works offline. All data stays in your browser's localStorage.
+<p align="center">
+  <b>Know what's left after every bill.</b><br>
+  A minimal budget for credit cards, pay later plans, loans, subscriptions and everyday spending.
+</p>
+
+<p align="center">
+  <a href="https://aguin005.github.io/Funds/"><b>Open Funds: aguin005.github.io/Funds</b></a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/home.png" width="190" alt="Home screen showing $927.81 left after expenses, a chart of the month, and the Budget, Spent and Still due rows">
+  <img src="docs/screenshots/bills.png" width="190" alt="Bills list with Affirm, Netflix, Chase Freedom and a car loan due, and rent and savings marked paid">
+  <img src="docs/screenshots/log-purchase.png" width="190" alt="Log purchase sheet with a large keypad entering $18.50 for Dining">
+  <img src="docs/screenshots/debt-free-plan.png" width="190" alt="Debt-free plan showing Debt-free by April 2029 with a payoff chart and paycheck plan">
+</p>
+
+## About Funds
+
+Funds puts your whole month on one screen: your budget, every bill and card payment, what you have spent, and the number that matters most, what's left. Add your credit cards, Affirm and Klarna plans, loans, rent and subscriptions once, and Funds carries them into every month, with a plan to get out of debt and advice built from your own numbers.
+
+No account, no ads and no bank login. Everything you enter stays on your phone.
 
 ## Features
 
-### Getting around
-- **Four tabs:** Home, Expenses, Insights and Settings, along the bottom on a phone and across the top on a computer.
-- **Swipe between months:** swipe the top of the screen left or right, or use the arrows. The big number rolls to its new value and the chart draws in.
-- **Hide amounts:** tap the big number (or the eye next to it) to hide every dollar amount, for checking your budget in public. Remembered on that device.
-- **Undo instead of pop-ups:** removing, erasing and importing happen right away with an **Undo** button, in place of the browser's confirm boxes.
+### See what's left at a glance
+One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day for the rest of the month, like "$37 a day for 25 days". The chart steps down on each due date and purchase, so you can drag across it to see where you will be on any day. Switch to 3M, 6M or 1Y to look ahead.
 
-### Home
-- **Left after expenses** as a large number: your budget minus bills and everything you have logged this month.
-- **Chart** of money left through the month, stepping down on each due date and purchase. Drag across it (or use the arrow keys) to read any day; 3M, 6M and 1Y show the months ahead.
-- **Budget, Spent and Still due** rows. Tap **+** or **−** next to Budget to add or subtract for that month only, with a large keypad.
-- The three most urgent recommendations.
+### Every kind of bill in one list
+Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills, monthly and yearly subscriptions, savings and Roth IRA contributions. Start typing a name like Netflix or Chase and Funds fills in the type for you.
 
-### Expenses
-- **Bills:** credit card, pay later, loan, housing, bill, subscription, savings, Roth IRA, other.
-  - **Swipe a bill right** to mark it paid. **Swipe left** for Edit and Remove, or swipe all the way to remove it.
-  - **Name suggestions:** typing Netflix, Affirm, Rent, Chase and other common names suggests them and fills in the type.
-  - **Balances update themselves:** marking a card or loan paid in the current month takes the payment, minus a month of interest, off its balance. Marking a savings transfer done adds the transfer and a month of interest. Unmarking puts it back.
-  - Credit cards and loans track balance, APR and credit limit, and show a payoff estimate. Cards can track cash back, which is added to the month's budget.
-  - Pay later plans count down the payments left; you can choose whether one counts in a given month.
-  - Subscriptions can be billed monthly or yearly. Yearly plans count in their renewal month and get a reminder the month before.
-  - Savings track a monthly transfer, the balance and the APY. Roth IRA contributions track the IRS yearly limit ($7,500 for 2026 and 2027, plus $1,100 at age 50 or older).
-  - Sort by due date, amount, name or type. Calendar reminders export due dates as an `.ics` file.
-- **Spending:** log groceries, gas, eating out and other purchases in two taps with the large keypad (the **Log** button). Group them in categories with an optional monthly limit, like "Dining: $120 of $300". Swipe a purchase left to remove it.
+### Swipe to pay
+Swipe a bill right to mark it paid. Card and loan balances drop by your payment, with a month of interest counted. Savings balances grow with each transfer and their APY. Swipe left to edit or remove. Marking paid and removing each come with a one-tap Undo.
 
-### Insights
-- **All recommendations:** over budget, debt load, what to pay first, interest, utilization, pay later plans, due dates, subscriptions, savings and emergency fund coverage, Roth IRA, cash back, and spending limits (over the limit, or on pace to go over).
-- **Debt-free plan:** one plan across all cards and loans using your avalanche or snowball choice, like "Debt-free by April 2029", with a chart, the order they get paid off, and how much an extra monthly amount saves.
-- **Paychecks:** set your pay schedule (twice a month, every 2 weeks, weekly or monthly) to see which bills each paycheck covers and what is left from each.
-- **Goals:** for example "Emergency fund: $9,000 of $10,000", following a Savings account's balance or an amount you enter, with the monthly amount needed to reach it by a date.
-- **Breakdown** by type. Tap a type to see what is in it.
+### Log a purchase in two taps
+A big keypad and category chips make logging lunch or gas fast. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over.
 
-### Settings
-- Payoff strategy, hide amounts, pay schedule, currency and Roth IRA limit.
-- **Move to another device with a QR code:** tap **Send with QR code** and point the other phone's camera at it, then tap the link. Larger data is split into several codes that are scanned one after another. You can also copy the data as text and paste it under **Receive**, which is the way to bring it into Funds installed on an iPhone home screen (camera links open in Safari). On Android, **Receive** can scan the code inside the app. Nothing is uploaded: the data travels inside the code, in the part of the link that browsers never send to a website.
-- Backup file export and import, and erase all data.
+### Roll leftover money forward
+When a month ends, Funds asks what to do with what is left: carry it into the new month, add it to a savings goal, or leave it where it is. Went over budget? Carry the difference forward so the new month covers it. Turn on **Carry over** in Settings and it happens on its own every month.
 
-## Run it on GitHub Pages
+### Become debt-free sooner
+See the month you will be debt-free across all your cards and loans, using the avalanche or snowball method. Funds shows the order they get paid off and how much interest an extra monthly payment saves.
+
+### Plan every paycheck
+Set your pay schedule (weekly, every 2 weeks, twice a month or monthly) and see which bills each paycheck covers and what is left from each one, so you know ahead of time when a paycheck runs short.
+
+### Goals that track themselves
+Save toward an emergency fund, a trip or anything else. Link a goal to a savings account and it follows the balance, along with the monthly amount needed to reach it by your date.
+
+### Advice that fits your numbers
+Personal recommendations on what to pay first, high interest, credit utilization, pay later plans, subscriptions, emergency fund coverage, your Roth IRA room, and whether your cash back covers the interest you pay.
+
+### Cash back and budget changes
+Earn 3% back on a card? Funds adds it to your budget. Got a bonus or a surprise bill? Tap **+** or **−** to change this month's budget only.
+
+### Reminders on your calendar
+Export due dates to your phone's calendar as repeating events with reminders, including yearly renewals.
+
+### Private by design
+Tap the big number to hide every amount when you are in public. Move your data to a new phone with a QR code: the data travels inside the code and is never uploaded.
+
+### Works offline
+After the first visit, Funds opens instantly and works without a connection.
+
+## Add Funds to your home screen
+
+### iPhone
+
+Funds is a web app, so you add it from Safari instead of the App Store. It takes about ten seconds.
+
+1. Open **[aguin005.github.io/Funds](https://aguin005.github.io/Funds/)** in Safari.
+2. Tap **Share**.
+   - On iOS 26 and later, tap the **•••** button next to the address bar, then tap **Share**.
+   - On earlier versions, tap the Share icon (a square with an arrow pointing up) in the toolbar.
+3. Scroll down and tap **Add to Home Screen**.
+4. On iOS 26 and later, keep **Open as Web App** switched on. Tap **Add**.
+
+The Funds icon appears on your home screen. Open it from there and it runs full screen, like any other app.
+
+**Why add it to your home screen:**
+
+- It opens full screen, with no Safari toolbars.
+- It works offline.
+- It keeps your data safe. Safari can erase a website's saved data after you go several days without visiting it. An app on your home screen keeps its own data, separate from Safari.
+
+**Already using Funds in Safari?** The home screen app starts empty, because it keeps its data separate from Safari. To bring your budget over:
+
+1. In Safari, open Funds and go to **Settings**, tap **Send with QR code**, then tap **Copy as text instead**.
+2. Open Funds from your home screen, go to **Settings**, tap **Receive**, paste the code and tap **Use code**.
+
+### Android
+
+1. Open **[aguin005.github.io/Funds](https://aguin005.github.io/Funds/)** in Chrome.
+2. Tap the **⋮** menu, then **Add to Home screen** or **Install app**.
+3. Tap **Install**.
+
+### Computer
+
+In Chrome or Edge, click the install icon at the right end of the address bar, or just bookmark the page.
+
+## Privacy
+
+**Data not collected.** Funds has no account, no server, no analytics and no ads. Everything you enter is saved in your browser's storage on your device, and nothing is sent anywhere.
+
+- Your data stays on each device and does not sync by itself. Use the QR code or a backup file (**Settings**, **Export**) to move it.
+- Clearing your browser's website data erases it, so export a backup now and then.
+
+## Information
+
+| | |
+| --- | --- |
+| Category | Finance |
+| Price | Free |
+| Account | None needed |
+| Works on | iPhone, iPad, Android phones and computers, in any current browser |
+| Offline | Yes |
+| Size | About 260 KB |
+| Currency | Dollars by default, or pick your own in Settings |
+
+---
+
+## For developers
+
+Funds is plain HTML, CSS and JavaScript modules with no build step and no outside code.
+
+### Run it on GitHub Pages
 
 1. Merge this code into the `main` branch.
 2. In the repository, open **Settings > Pages**.
 3. Under **Build and deployment**, choose **Deploy from a branch**, pick `main` and `/ (root)`, then **Save**.
 4. After a minute the app is live at `https://<your-username>.github.io/<repo-name>/`.
 
-## Run it locally
+### Run it locally
 
 Any static file server works, for example:
 
@@ -60,22 +145,14 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000.
 
-## About your data
-
-Everything is saved in this browser only. Nothing is sent to a server.
-
-- Data does not sync between devices or browsers on its own. Use the QR code or a backup file to move it.
-- Clearing browser data erases it, so export a backup now and then.
-- On iPhone, Safari can clear data for sites you have not visited in a while. Adding Funds to your home screen (Share, then Add to Home Screen) keeps it safe from that.
-
-## Files
+### Files
 
 | File | Purpose |
 | --- | --- |
 | `index.html` | Page layout, tabs and sheets |
 | `styles.css` | Black and lime theme, responsive layout |
 | `app.js` | UI, localStorage, import and export |
-| `logic.js` | Month math, spending, payoff math and the recommendation rules |
+| `logic.js` | Month math, spending, leftover carry over, daily allowance, payoff math and the recommendation rules |
 | `plan.js` | Debt-free plan, paychecks, goals and balance updates |
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
 | `chart.js` | The line chart you can drag across |
@@ -86,13 +163,18 @@ Everything is saved in this browser only. Nothing is sent to a server.
 | `transfer.js` | Packs data for QR codes and puts it back together |
 | `sw.js` | Offline caching |
 | `manifest.webmanifest`, `icons/` | Home screen install |
+| `docs/` | The icon and screenshots in this README (not used by the app) |
+
+### Yearly IRA limit
 
 When the IRS announces a new year's IRA limit (usually in November), add it to `IRA_LIMITS` in `logic.js`. Until then, later years use the most recent known limit, and you can set your own in Settings.
 
-**Releasing an update:** raise the version number everywhere it appears, so phones never mix old and new files: `?v=8` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 8 to 9:
+### Releasing an update
+
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=9` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 9 to 10:
 
 ```bash
-sed -i 's/?v=8/?v=9/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v8/funds-v9/; s/const V = '8'/const V = '9'/" sw.js
+sed -i 's/?v=9/?v=10/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v9/funds-v10/; s/const V = '9'/const V = '10'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

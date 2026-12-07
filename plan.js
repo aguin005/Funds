@@ -3,7 +3,7 @@
 
 import {
   HAS_BALANCE, addMonths, monthDiff, daysInMonth, monthlyInterest, monthSummary,
-} from './logic.js?v=8';
+} from './logic.js?v=9';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -140,7 +140,8 @@ export function paycheckPlan(state, m, schedule) {
   const s = monthSummary(state, m);
   const dim = daysInMonth(m);
   const fromBudget = !(schedule.amount > 0);
-  const amount = fromBudget ? round2(s.budget.amount / days.length) : Number(schedule.amount);
+  // Money carried in from last month is not pay, so paychecks split the month's own budget.
+  const amount = fromBudget ? round2((s.budget.amount - (s.budget.carry || 0)) / days.length) : Number(schedule.amount);
   const groups = days.map((day) => ({ day, amount, bills: [], total: 0, early: 0 }));
   for (const e of s.items) {
     const due = e.dueDay ? Math.min(e.dueDay, dim) : null;
