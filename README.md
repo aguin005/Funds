@@ -18,6 +18,8 @@
   <img src="docs/screenshots/bills.png" width="190" alt="Bills list with Affirm, Netflix, Chase Freedom and a car loan due, and rent and savings marked paid">
   <img src="docs/screenshots/log-purchase.png" width="190" alt="Log purchase sheet with a large keypad entering $18.50 for Dining">
   <img src="docs/screenshots/debt-free-plan.png" width="190" alt="Debt-free plan showing Debt-free by April 2029 with a payoff chart and paycheck plan">
+  <img src="docs/screenshots/net-worth.png" width="190" alt="Net worth of $4,831.50, up $631.50 since November, with a line chart that turns dashed for the months ahead and rows for savings, Roth IRA, credit cards, loans and pay later">
+  <img src="docs/screenshots/spending-trends.png" width="190" alt="Spending trends showing spending up 97% from November, bars for October, November and December, and Dining up 212%, Groceries down 8% and Gas new this month">
 </p>
 
 ## About Funds
@@ -32,7 +34,7 @@ No account, no ads and no bank login. Everything you enter stays on your phone.
 One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day for the rest of the month, like "$37 a day for 25 days". The chart steps down on each due date and purchase, so you can drag across it to see where you will be on any day. Switch to 3M, 6M or 1Y to look ahead.
 
 ### Every kind of bill in one list
-Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills, monthly and yearly subscriptions, savings and Roth IRA contributions. Start typing a name like Netflix or Chase and Funds fills in the type for you.
+Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills, monthly and yearly subscriptions, savings and Roth IRA contributions, with the account value for your net worth. Start typing a name like Netflix or Chase and Funds fills in the type for you.
 
 ### Swipe to pay
 Swipe a bill right to mark it paid. Card and loan balances drop by your payment, with a month of interest counted. Savings balances grow with each transfer and their APY. Swipe left to edit or remove. Marking paid and removing each come with a one-tap Undo.
@@ -42,6 +44,12 @@ A big keypad and category chips make logging lunch or gas fast. Set monthly limi
 
 ### Roll leftover money forward
 When a month ends, Funds asks what to do with what is left: carry it into the new month, add it to a savings goal, or leave it where it is. Went over budget? Carry the difference forward so the new month covers it. Turn on **Carry over** in Settings and it happens on its own every month.
+
+### Watch your net worth grow
+Your savings and Roth IRA value minus everything you owe on cards, loans and pay later plans, in one number. The chart shows how it has changed month by month and where it is headed over the next year if you keep making your payments and transfers. Tap or drag across it to see any month, and see what each kind of account adds or takes away.
+
+### See where your spending is changing
+Compare this month with last month, category by category, like "Dining up 30% from November". Mid-month, Funds compares the same number of days, so the 7th is measured against the 7th. Bars show up to six months side by side, and Recommendations point out a category that jumps.
 
 ### Become debt-free sooner
 See the month you will be debt-free across all your cards and loans, using the avalanche or snowball method. Funds shows the order they get paid off and how much interest an extra monthly payment saves.
@@ -119,7 +127,7 @@ In Chrome or Edge, click the install icon at the right end of the address bar, o
 | Account | None needed |
 | Works on | iPhone, iPad, Android phones and computers, in any current browser |
 | Offline | Yes |
-| Size | About 260 KB |
+| Size | About 300 KB |
 | Currency | Dollars by default, or pick your own in Settings |
 
 ---
@@ -152,10 +160,10 @@ Then open http://localhost:8000.
 | `index.html` | Page layout, tabs and sheets |
 | `styles.css` | Black and lime theme, responsive layout |
 | `app.js` | UI, localStorage, import and export |
-| `logic.js` | Month math, spending, leftover carry over, daily allowance, payoff math and the recommendation rules |
-| `plan.js` | Debt-free plan, paychecks, goals and balance updates |
+| `logic.js` | Month math, spending, spending trends, leftover carry over, daily allowance, payoff math and the recommendation rules |
+| `plan.js` | Debt-free plan, net worth, paychecks, goals and balance updates |
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
-| `chart.js` | The line chart you can drag across |
+| `chart.js` | The line charts you can drag across |
 | `keypad.js` | The large amount keypad |
 | `swipe.js` | Swipe actions on list rows |
 | `suggest.js` | Common bill names and their types |
@@ -171,10 +179,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=9` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 9 to 10:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=10` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 10 to 11:
 
 ```bash
-sed -i 's/?v=9/?v=10/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v9/funds-v10/; s/const V = '9'/const V = '10'/" sw.js
+sed -i 's/?v=10/?v=11/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v10/funds-v11/; s/const V = '10'/const V = '11'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.
