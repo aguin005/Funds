@@ -2,8 +2,11 @@
 // paycheck planning and savings goals. Pure functions, no DOM.
 
 import {
-  HAS_BALANCE, addMonths, monthDiff, daysInMonth, monthlyInterest, monthSummary, bnplRemaining, isActive,
-} from './logic.js?v=10';
+  HAS_BALANCE, addMonths, monthDiff, monthlyInterest, monthSummary, bnplRemaining, isActive,
+  paydays, paydayDates, payBudget, dueDate,
+} from './logic.js?v=11';
+
+export { paydays };
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -109,61 +112,45 @@ export function debtPlan(expenses, { strategy = 'avalanche', extra = 0, start, p
 
 /* ---------- paycheck planning ---------- */
 
-const toUTC = (ymd) => {
-  const [y, m, d] = ymd.split('-').map(Number);
-  return Date.UTC(y, m - 1, d);
-};
-const DAY = 864e5;
-
-// Paydays (day numbers) in month m for a pay schedule.
-export function paydays(schedule, m) {
-  if (!schedule) return [];
-  const dim = daysInMonth(m);
-  if (schedule.kind === 'semimonthly') {
-    return [...new Set((schedule.days || []).map((d) => Math.min(Math.max(1, Number(d) || 1), dim)))].sort((a, b) => a - b);
-  }
-  if (schedule.kind === 'monthly') return [Math.min(Math.max(1, Number(schedule.days?.[0]) || 1), dim)];
-  if ((schedule.kind === 'biweekly' || schedule.kind === 'weekly') && /^\d{4}-\d{2}-\d{2}$/.test(schedule.anchor || '')) {
-    const step = schedule.kind === 'weekly' ? 7 : 14;
-    const anchor = toUTC(schedule.anchor);
-    const first = toUTC(`${m}-01`);
-    const last = toUTC(`${m}-${String(dim).padStart(2, '0')}`);
-    let k = Math.ceil((first - anchor) / (step * DAY));
-    const out = [];
-    for (let t = anchor + k * step * DAY; t <= last; k += 1, t = anchor + k * step * DAY) {
-      out.push(new Date(t).getUTCDate());
-    }
-    return out;
-  }
-  return [];
-}
-
-// Which bills each paycheck covers in month m, and what is left from each.
+// Which bills each paycheck covers in budget month m, and what is left from each.
+// A bill goes to the last paycheck on or before its due date. Bills due before the first
+// paycheck go to the first one and are marked early.
 export function paycheckPlan(state, m, schedule) {
-  const days = paydays(schedule, m);
-  if (!days.length) return null;
-  const s = monthSummary(state, m);
-  const dim = daysInMonth(m);
-  const fromBudget = !(schedule.amount > 0);
+  const st = { ...state, paySchedule: state.paySchedule || schedule };
+  const dates = paydayDates(st, m, schedule);
+  if (!dates.length) return null;
+  const s = monthSummary(st, m);
+  const pay = schedule.ask ? payBudget(st, m) : null;
+  const fromBudget = !pay && !(schedule.amount > 0);
   // Money carried in from last month is not pay, so paychecks split the month's own budget.
-  const amount = fromBudget ? round2((s.budget.amount - (s.budget.carry || 0)) / days.length) : Number(schedule.amount);
-  const groups = days.map((day) => ({ day, amount, bills: [], total: 0, early: 0 }));
+  const even = fromBudget ? round2((s.budget.amount - (s.budget.carry || 0)) / dates.length) : Number(schedule.amount);
+  const groups = dates.map((date, i) => {
+    const check = pay && pay.checks.find((c) => c.date === date);
+    return {
+      date,
+      day: Number(date.slice(8)),
+      amount: check ? check.amount : even,
+      entered: check ? check.entered : null,
+      bills: [],
+      total: 0,
+      early: 0,
+      i,
+    };
+  });
   for (const e of s.items) {
-    const due = e.dueDay ? Math.min(e.dueDay, dim) : null;
+    const due = dueDate(st, e, m);
     let idx = 0;
-    if (due != null) {
-      for (let i = 0; i < days.length; i += 1) if (days[i] <= due) idx = i;
-    }
-    const early = due != null && due < days[0];
-    groups[idx].bills.push({ e, due, early });
+    if (due) for (let i = 0; i < dates.length; i += 1) if (dates[i] <= due) idx = i;
+    const early = !!due && due < dates[0];
+    groups[idx].bills.push({ e, due: due ? Number(due.slice(8)) : null, date: due, early });
     groups[idx].total = round2(groups[idx].total + e.payment);
     if (early) groups[idx].early += 1;
   }
   for (const g of groups) {
-    g.bills.sort((a, b) => (a.due || 0) - (b.due || 0));
+    g.bills.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     g.left = round2(g.amount - g.total);
   }
-  return { groups, fromBudget, amount, income: round2(amount * days.length) };
+  return { groups, fromBudget, fromPay: !!pay, amount: even, income: round2(groups.reduce((t, g) => t + g.amount, 0)) };
 }
 
 /* ---------- savings goals ---------- */

@@ -19,7 +19,7 @@ function el(name, attrs = {}) {
  *   start: number            (step mode: value before the first point)
  *   points: [{ value, label }],
  *   marker: index | null     (a dot, for example today)
- *   splitAt: index | null    (line mode: points after it are a projection, drawn dashed)
+ *   splitAt: index | null    (points after it are still to come, drawn dashed)
  *   color: CSS color,
  *   summary: string          (accessible description)
  * }
@@ -60,14 +60,26 @@ export function renderChart(container, series, handlers, opts = {}) {
   // The line.
   let d;
   if (series.mode === 'step') {
+    // With splitAt, the days after it (still to come) are drawn dashed.
+    const split = series.splitAt;
+    const cut = split != null && split >= 0 && split < n - 1 ? split : null;
     let prev = series.start;
+    let ahead = null;
     d = `M${PAD_X},${y(prev)}`;
     series.points.forEach((p, i) => {
       const x = PAD_X + (i / n) * span;
-      if (p.value !== prev) d += ` L${x},${y(prev)} L${x},${y(p.value)}`;
+      const seg = p.value !== prev ? ` L${x},${y(prev)} L${x},${y(p.value)}` : '';
+      if (ahead != null) ahead += seg;
+      else d += seg;
       prev = p.value;
+      if (i === cut) {
+        d += ` L${xAt(i)},${y(prev)}`;
+        ahead = `M${xAt(i)},${y(prev)}`;
+      }
     });
-    d += ` L${w - PAD_X},${y(prev)}`;
+    const tail = ` L${w - PAD_X},${y(prev)}`;
+    if (ahead != null) svg.append(el('path', { d: ahead + tail, class: 'chart-line chart-ahead', stroke: series.color }));
+    else d += tail;
   } else {
     const path = (from, to) => series.points.slice(from, to + 1)
       .map((p, j) => `${j ? 'L' : 'M'}${xAt(from + j)},${y(p.value)}`).join(' ');
