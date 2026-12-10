@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -48,7 +48,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=10"></script>
+  <script type="module" src="app.js?v=11"></script>
 </head>
 <body>
   <div class="boot-error" id="bootError" role="alert" hidden>
@@ -77,6 +77,7 @@
     <button type="button" data-tab="expenses" aria-label="Expenses">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg><span>Expenses</span>
     </button>
+    <span class="tab-gap" aria-hidden="true"></span>
     <button type="button" data-tab="insights" aria-label="Insights">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19l5-6 4 3 7-9M15 7h5v5"/></svg><span>Insights</span>
     </button>
@@ -97,21 +98,22 @@
             <input id="setupBudget" name="budget" inputmode="decimal" autocomplete="off" placeholder="3,200" required>
             <button class="btn primary" type="submit">Save</button>
           </form>
+          <button class="text-btn setup-pay" id="setupPay" type="button">Or tell Funds when you get paid</button>
         </section>
 
         <section class="hero" aria-labelledby="remainingLabel">
           <div class="hero-head" id="heroHead">
             <div class="hero-label-row">
-              <p class="hero-label" id="remainingLabel">Left after expenses</p>
+              <p class="hero-label" id="remainingLabel">Left to spend</p>
               <button class="eye-btn" id="hideBtn" type="button" aria-pressed="false" aria-label="Hide amounts">
                 <svg class="eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
                 <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.1 3.9M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
               </button>
             </div>
             <p class="big" id="remaining" title="Tap to hide amounts">$0.00</p>
-            <p class="delta" id="delta"></p>
             <p class="day-line" id="perDay" hidden></p>
             <button class="day-line day-btn" id="leftoverLine" type="button" hidden></button>
+            <p class="delta" id="delta"></p>
           </div>
           <div class="chart" id="chart" tabindex="0" aria-describedby="chartHelp"></div>
           <p class="sr-only" id="chartHelp">Use the left and right arrow keys to read values on the chart.</p>
@@ -126,42 +128,61 @@
       </div>
 
       <div class="col">
-        <section class="leftover-card" id="leftoverCard" aria-labelledby="leftoverCardTitle" hidden>
-          <h2 class="leftover-title" id="leftoverCardTitle"></h2>
-          <p class="leftover-sub" id="leftoverCardSub"></p>
-          <div class="leftover-actions">
+        <section class="home-card" id="paydayCard" aria-labelledby="paydayTitle" hidden>
+          <h2 class="home-card-title" id="paydayTitle"></h2>
+          <p class="home-card-sub" id="paydaySub"></p>
+          <div class="home-card-actions">
+            <button class="btn primary" id="paydayEnter" type="button">Enter amount</button>
+            <button class="btn" id="paydaySame" type="button" hidden></button>
+          </div>
+        </section>
+
+        <section class="home-card" id="payAskCard" aria-labelledby="payAskTitle" hidden>
+          <h2 class="home-card-title" id="payAskTitle">When do you get paid?</h2>
+          <p class="home-card-sub">Weekly, every 2 weeks, twice a month or monthly. Funds can start your budget on payday and ask how much you got.</p>
+          <div class="home-card-actions">
+            <button class="btn primary" id="payAskSet" type="button">Set pay schedule</button>
+            <button class="btn" id="payAskLater" type="button">Not now</button>
+          </div>
+        </section>
+
+        <section class="home-card leftover-card" id="leftoverCard" aria-labelledby="leftoverCardTitle" hidden>
+          <h2 class="home-card-title" id="leftoverCardTitle"></h2>
+          <p class="home-card-sub" id="leftoverCardSub"></p>
+          <div class="home-card-actions">
             <button class="btn primary" id="leftoverCarry" type="button"></button>
             <button class="btn" id="leftoverOptions" type="button">Other options</button>
           </div>
         </section>
 
-        <section class="rows" aria-label="This month">
-          <div class="stat-row budget-row">
-            <button class="row-main" id="editBudget" type="button">
-              <span class="row-text"><span class="row-title">Budget</span><span class="row-sub" id="budgetFrom"></span></span>
-              <span class="row-value" id="budgetValue"></span>
-            </button>
-            <button class="round-btn" id="budgetMinus" type="button" aria-label="Subtract from this month's budget">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
-            </button>
-            <button class="round-btn" id="budgetPlus" type="button" aria-label="Add to this month's budget">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
-            </button>
-          </div>
-          <button class="stat-row" id="spentRow" type="button">
-            <span class="row-text"><span class="row-title">Spent</span><span class="row-sub" id="spentSub"></span></span>
-            <span class="row-value" id="spentValue"></span>
-            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        <section class="stats" aria-label="This month">
+          <button class="stat" id="editBudget" type="button">
+            <span class="stat-label">Budget</span>
+            <span class="stat-value" id="budgetValue"></span>
+            <span class="stat-sub" id="budgetFrom"></span>
           </button>
-          <button class="stat-row" id="dueRow" type="button">
-            <span class="row-text"><span class="row-title">Still due</span><span class="row-sub" id="paidValue"></span></span>
-            <span class="row-value" id="dueValue"></span>
-            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          <button class="stat" id="spentRow" type="button">
+            <span class="stat-label">Spent</span>
+            <span class="stat-value" id="spentValue"></span>
+            <span class="stat-sub" id="spentSub"></span>
+          </button>
+          <button class="stat" id="dueRow" type="button">
+            <span class="stat-label">Still due</span>
+            <span class="stat-value" id="dueValue"></span>
+            <span class="stat-sub" id="paidValue"></span>
           </button>
         </section>
 
+        <section class="up-next" aria-labelledby="upNextTitle">
+          <div class="section-head">
+            <h2 class="section-title small-title" id="upNextTitle">Up next</h2>
+            <button class="text-btn" id="upNextAll" type="button">See all</button>
+          </div>
+          <ul class="next-list" id="upNext"></ul>
+        </section>
+
         <section aria-labelledby="homeRecsTitle">
-          <h2 class="section-title" id="homeRecsTitle">For you</h2>
+          <h2 class="section-title small-title" id="homeRecsTitle">For you</h2>
           <ul class="recs" id="homeRecs"></ul>
           <button class="text-btn" id="homeRecsMore" type="button">See all in Insights</button>
         </section>
@@ -525,6 +546,11 @@
         <button class="btn block" id="sheetPlus" type="button">+ Add</button>
       </div>
       <ul class="adj-list" id="adjList"></ul>
+      <div class="check-box" id="checkBox" hidden>
+        <ul class="adj-list" id="checkList"></ul>
+        <p class="muted small">Your budget is what you get paid. Until you enter a paycheck, Funds uses the one before it as an estimate.</p>
+        <button class="btn block" id="checkSchedule" type="button">Change pay schedule</button>
+      </div>
       <form id="budgetForm" class="base-budget" novalidate>
         <label class="field">
           <span class="label" id="budgetFieldLabel">Monthly budget</span>
@@ -748,9 +774,25 @@
         <span class="label">A recent payday</span>
         <input name="anchor" type="date">
       </label>
+      <fieldset class="field" data-pay="semimonthly monthly">
+        <legend class="label">When payday is on a weekend</legend>
+        <div class="chips">
+          <label><input type="radio" name="weekend" value="before" checked><span>Friday before</span></label>
+          <label><input type="radio" name="weekend" value="after"><span>Monday after</span></label>
+          <label><input type="radio" name="weekend" value="same"><span>Same day</span></label>
+        </div>
+      </fieldset>
+      <label class="switch-row" data-pay="semimonthly monthly">
+        <span class="row-text"><span class="row-title">Start each budget month on payday</span><span class="row-sub" id="payStartHint">Bills due before payday come out of the paycheck before.</span></span>
+        <input type="checkbox" name="startBudget" role="switch" checked>
+      </label>
+      <label class="switch-row">
+        <span class="row-text"><span class="row-title">My pay changes</span><span class="row-sub">Ask me how much I got on each payday</span></span>
+        <input type="checkbox" name="ask" role="switch" checked>
+      </label>
       <label class="field">
-        <span class="label">Take-home per paycheck</span>
-        <input name="amount" inputmode="decimal" autocomplete="off" placeholder="Splits your budget evenly">
+        <span class="label" id="payAmountLabel">Usual take-home per paycheck</span>
+        <input name="amount" inputmode="decimal" autocomplete="off" placeholder="Optional">
       </label>
       <p class="form-error" id="payError" role="alert"></p>
       <div class="sheet-actions">

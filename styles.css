@@ -414,7 +414,7 @@ dialog .sheet form { padding: 0; }
 .budget-big { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
 .adjust { display: grid; gap: 12px; }
 .base-budget { display: grid; gap: 10px; padding-top: 18px !important; border-top: 1px solid var(--line); }
-.adj-list { display: grid; border-top: 1px solid var(--line); }
+.adj-list { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); }
 .adj-list:empty { display: none; }
 .adj-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .adj-amt { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 96px; }
@@ -1157,4 +1157,148 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--lime); }
   .tabbar button svg { width: 18px; height: 18px; }
   .tabbar button[aria-current="page"] { background: var(--surface-2); }
   .plan-chart { height: 200px; }
+}
+
+/* ---------- Home, calm layout ----------
+   Lime marks only what to act on: money per day, the chart, the log button and the active tab. */
+
+.month { background: var(--surface-2); border-radius: 99px; padding: 0 2px; }
+.month .icon-btn { width: 36px; height: 36px; }
+.month .icon-btn:hover { background: var(--surface-3); }
+.month-label { min-width: 0; padding: 8px 2px; }
+@media (max-width: 599px) {
+  .m-long { display: none; }
+  .m-short { display: inline; }
+}
+
+#screen-home .col { gap: 24px; }
+.hero-label { font-weight: 500; }
+#perDay { color: var(--lime); }
+#perDay strong { color: inherit; font-weight: 600; }
+.hero .delta { font-size: 13px; font-weight: 500; min-height: 1.4em; }
+.hero .delta.up { color: var(--muted); }
+#screen-home .chart { height: 150px; margin-top: 10px; }
+
+.ranges button {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 32px;
+  padding: 6px 14px;
+  border-radius: 99px;
+}
+.ranges button:hover { background: var(--surface-2); color: var(--text); }
+.ranges button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+
+.home-card { display: grid; gap: 4px; padding: 16px; background: var(--surface-2); border-radius: 18px; }
+.home-card[hidden] { display: none; }
+.home-card-title { font-size: 17px; font-weight: 700; line-height: 1.3; }
+.home-card-sub { font-size: 14px; color: var(--muted); }
+.home-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.home-card-actions .btn { flex: 1 1 140px; }
+.home-card-actions .btn:not(.primary) { background: var(--surface-3); }
+.home-card-actions .btn:not(.primary):hover { background: var(--line-strong); }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--surface);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.stat {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  min-width: 0;
+  padding: 14px 14px 13px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat:hover { background: var(--surface-2); }
+.stat-label { font-size: 13px; font-weight: 500; color: var(--muted); }
+.stat-value,
+.stat-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-value { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-sub { font-size: 12px; color: var(--muted); }
+.stat-sub:empty { display: none; }
+@media (max-width: 359px) {
+  .stat { padding: 12px 10px; }
+  .stat-value { font-size: 15px; }
+}
+
+.small-title { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.up-next .section-head { margin-bottom: 0; }
+.up-next .text-btn { margin: 0; color: var(--muted); font-weight: 600; font-size: 14px; }
+.up-next .text-btn:hover { color: var(--text); }
+.next-list { display: grid; }
+.next-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.next-row:hover .row-title { color: var(--lime); }
+.next-row .row-title { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-row .row-sub.flag { color: var(--red); }
+.next-row .row-value { font-size: 16px; }
+.date-badge {
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  text-align: center;
+  line-height: 1.1;
+}
+.date-badge span { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); }
+.date-badge strong { font-size: 16px; font-weight: 600; }
+.date-badge.is-late { background: var(--red-soft); }
+.date-badge.is-late span,
+.date-badge.is-late strong { color: var(--red); }
+.next-empty { padding: 10px 0; font-size: 14px; color: var(--muted); }
+.setup-pay { justify-self: start; margin-top: 0; }
+.check-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.check-box[hidden] { display: none; }
+
+/* Phones: the log button sits in the middle of the tab bar. */
+.tab-gap { flex: 1; }
+@media (max-width: 959px) {
+  .fab {
+    left: 50%;
+    right: auto;
+    bottom: calc(4px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    width: 54px;
+    height: 54px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px var(--bg);
+    z-index: 11;
+  }
+  .fab svg { width: 24px; height: 24px; }
+  .fab #fabLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+@media (min-width: 960px) {
+  .tab-gap { display: none; }
+  #screen-home .chart { height: 220px; }
 }
