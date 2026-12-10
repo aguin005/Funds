@@ -4,15 +4,16 @@ import {
   moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
-} from './logic.js?v=10';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=10';
-import { renderChart } from './chart.js?v=10';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=10';
-import { suggestNames, guessType } from './suggest.js?v=10';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=10';
-import { encodeQR, byteCapacity } from './qr.js?v=10';
-import { createKeypad, padDisplay } from './keypad.js?v=10';
-import { enableSwipe } from './swipe.js?v=10';
+  periodOf, periodRange, billMonth, dueDate, budgetStartDay, addDays, daysBetween, paydaysToEnter,
+} from './logic.js?v=11';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=11';
+import { renderChart } from './chart.js?v=11';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=11';
+import { suggestNames, guessType } from './suggest.js?v=11';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=11';
+import { encodeQR, byteCapacity } from './qr.js?v=11';
+import { createKeypad, padDisplay } from './keypad.js?v=11';
+import { enableSwipe } from './swipe.js?v=11';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -30,6 +31,8 @@ const blank = () => ({
   categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   goals: [],
   paySchedule: null,
+  // Paychecks entered on payday, by date ('YYYY-MM-DD'), when the pay schedule asks for them.
+  paychecks: {},
   // What happened to each ended month's leftover money, by month.
   rollovers: {},
   // Net worth as last seen in each month ({ assets, debts }), for the net worth chart.
@@ -49,6 +52,8 @@ const blank = () => ({
     // 'carry' moves each ended month's leftover into the next month on its own, from rolloverFrom on.
     rollover: 'ask',
     rolloverFrom: null,
+    // Set once the "When do you get paid?" card on Home is answered or put off.
+    payAsked: false,
   },
 });
 
@@ -70,6 +75,7 @@ function normalize(d) {
     categories: cats.length ? cats : b.categories,
     goals: Array.isArray(d.goals) ? d.goals.filter((g) => g && g.id && g.name && Number(g.target) > 0) : [],
     paySchedule: isObj(d.paySchedule) ? d.paySchedule : null,
+    paychecks: isObj(d.paychecks) ? d.paychecks : {},
     rollovers: isObj(d.rollovers) ? d.rollovers : {},
     worth: isObj(d.worth) ? d.worth : {},
     settings: { ...b.settings, ...(isObj(d.settings) ? d.settings : {}) },
@@ -107,7 +113,9 @@ function save() {
 }
 
 let state = load();
-let view = monthKey();
+// The budget month today falls in. With a payday start, it changes on payday, not on the 1st.
+const nowMonth = () => periodOf(state);
+let view = nowMonth();
 let editingId = null;
 let tab = 'home';
 let expView = 'bills';
@@ -197,12 +205,13 @@ $('#toastAction').addEventListener('click', () => {
 });
 
 // Make a change, save it, and offer to undo it. Replaces the browser's confirm boxes.
+// `message` can be a function, to describe the result after the change.
 function withUndo(message, change) {
   const before = JSON.stringify(state);
   change();
   save();
   render();
-  toast(message, {
+  toast(typeof message === 'function' ? message() : message, {
     label: 'Undo',
     run: () => {
       state = normalize(JSON.parse(before));
@@ -287,7 +296,8 @@ function syncExpView() {
 
 function syncFab() {
   const fab = $('#addFab');
-  fab.hidden = !(tab === 'home' || tab === 'expenses');
+  // On phones the button sits in the middle of the tab bar, so it shows on every tab.
+  fab.hidden = false;
   const bill = tab === 'expenses' && expView === 'bills';
   $('#fabLabel').textContent = bill ? 'Add' : 'Log';
   fab.setAttribute('aria-label', bill ? 'Add a bill' : 'Log a purchase');
@@ -373,11 +383,97 @@ function setDelta(text, tone = '') {
   d.className = `delta ${tone}`;
 }
 
+// With the budget starting on payday, the hero says when the money has to last until.
+function heroLabel() {
+  if (budgetStartDay(state) === 1) return 'Left to spend';
+  return `Left until payday, ${shortDate(addDays(periodRange(state, view).end, 1))}`;
+}
+
+// Amounts in the three small stat boxes: cents only under a thousand, so they fit.
+const statMoney = (n) => (Math.abs(n) >= 1000 ? fmtWhole(n) : fmt(n));
+
+// "Dec 9 to Jan 7" for a budget month that starts on payday.
+function periodSpan(m) {
+  const r = periodRange(state, m);
+  return `${shortDate(r.start)} to ${shortDate(r.end)}`;
+}
+
+// One short line under the budget: where it comes from.
+function budgetNote(s) {
+  const b = s.budget;
+  if (b.carry) return `${b.carry > 0 ? '+' : '−'}${statMoney(Math.abs(b.carry))} carried`;
+  if (b.adjust) return `${b.adjust > 0 ? '+' : '−'}${statMoney(Math.abs(b.adjust))} changed`;
+  if (b.rewards) return `+${statMoney(b.rewards)} cash back`;
+  if (b.pay) {
+    const checks = b.pay.checks;
+    if (!checks.length) return 'No payday';
+    if (checks.length === 1) return checks[0].entered ? `Paid ${shortDate(checks[0].date)}` : `Estimate, ${shortDate(checks[0].date)}`;
+    const got = checks.filter((c) => c.entered).length;
+    if (got === checks.length) return `${got} paychecks`;
+    return got ? `${got} of ${checks.length} entered` : `Estimate, ${checks.length} paychecks`;
+  }
+  return b.from && b.from !== view ? `Since ${monthLabel(b.from, true)}` : 'Monthly';
+}
+
+// On payday (and until it is entered), ask how much the paycheck was.
+function renderPaydayCard() {
+  const card = $('#paydayCard');
+  const todo = view === nowMonth() ? paydaysToEnter(state) : [];
+  card.hidden = !todo.length;
+  if (!todo.length) return;
+  const c = todo[0];
+  const isToday = c.date === todayISO();
+  $('#paydayTitle').textContent = isToday ? 'Payday! How much did you get?' : `How much did you get paid on ${shortDate(c.date)}?`;
+  $('#paydaySub').textContent = c.estimate
+    ? `${monthName(view)}'s budget uses ${fmt(c.amount)} until you enter it.`
+    : `It becomes ${monthName(view)}'s budget.`;
+  const same = $('#paydaySame');
+  same.hidden = !c.estimate;
+  same.textContent = `Same, ${fmt(c.amount)}`;
+  card.dataset.date = c.date;
+  card.dataset.amount = String(c.amount);
+}
+
+// Ask once how this person gets paid, until they answer or put it off.
+function renderPayAsk() {
+  $('#payAskCard').hidden = !!state.paySchedule || !!state.settings.payAsked || view !== nowMonth()
+    || !(state.expenses.length || Object.keys(state.budgets).length);
+}
+
+// The next few unpaid bills in the month being viewed, by due date.
+function renderUpNext(s) {
+  const today = todayISO();
+  const rows = s.items
+    .filter((e) => !s.paidMap[e.id])
+    .map((e) => ({ e, due: dueDate(state, e, view) }))
+    .sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || b.e.payment - a.e.payment)
+    .slice(0, 3);
+  $('#upNextAll').hidden = !s.items.length;
+  if (!rows.length) {
+    $('#upNext').innerHTML = `<li class="next-empty">${s.items.length ? `Everything for ${esc(monthName(view))} is marked paid.` : 'Add your bills to see what is due next.'}</li>`;
+    return;
+  }
+  $('#upNext').innerHTML = rows.map(({ e, due }) => {
+    const [y, mo, d] = (due || `${billMonth(state, e, view)}-01`).split('-').map(Number);
+    const mon = new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'short' }).toUpperCase();
+    const late = !!due && due < today && view === nowMonth() && !OPTIONAL.includes(e.type);
+    const kind = e.type === 'bnpl' ? `Pay later, ${bnplRemaining(e, billMonth(state, e, view))} left` : TYPES[e.type].label;
+    return `
+      <li>
+        <button class="next-row" type="button" data-next="${esc(e.id)}" aria-label="${esc(`${e.name}, ${fmt(e.payment)}, ${due ? `due ${shortDate(due)}` : 'no due day'}${late ? ', late' : ''}`)}">
+          <span class="date-badge${late ? ' is-late' : ''}" aria-hidden="true"><span>${esc(mon)}</span><strong>${due ? d : '–'}</strong></span>
+          <span class="row-text"><span class="row-title">${esc(e.name)}</span><span class="row-sub${late ? ' flag' : ''}">${late ? 'Late' : esc(kind)}</span></span>
+          <span class="row-value">${esc(fmt(e.payment))}</span>
+        </button>
+      </li>`;
+  }).join('');
+}
+
 // The hero when nobody is scrubbing the chart: this month's money left.
 function heroDefault() {
   const s = monthSummary(state, view);
   const B = s.budget.amount;
-  setHeroLabel(s.remaining < 0 ? 'Over budget by' : 'Left after expenses', s.remaining < 0);
+  setHeroLabel(s.remaining < 0 ? 'Over budget by' : heroLabel(), s.remaining < 0);
   showHeroValue(s.remaining, true);
   $('#scrubReadout').textContent = '';
   safely('day line', () => renderDayLine(s));
@@ -408,15 +504,14 @@ function buildSeries() {
 
   if (range === '1M') {
     const t = monthTimeline(state, view);
-    const [y, mo] = view.split('-').map(Number);
-    const short = new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'short' });
-    const points = t.points.map((p) => ({ ...p, label: `${short} ${p.day}` }));
+    const points = t.points.map((p) => ({ ...p, label: shortDate(p.date) }));
     const end = points[points.length - 1].value;
     return {
       mode: 'step',
       start: t.start,
       points,
-      marker: view === monthKey() ? new Date().getDate() - 1 : null,
+      marker: view === nowMonth() ? daysBetween(t.range.start, todayISO()) : null,
+      splitAt: view === nowMonth() ? daysBetween(t.range.start, todayISO()) : null,
       color: end < 0 ? red : lime,
       zeroLabel: zero,
       summary: `Money left through ${monthLabel(view)}, from ${fmt(t.start)} down to ${fmt(end)} as payments come due and purchases are logged.`,
@@ -476,39 +571,39 @@ function renderChartArea() {
 
 function render() {
   const s = monthSummary(state, view);
-  const isCurrent = view === monthKey();
+  const isCurrent = view === nowMonth();
 
   const label = $('#monthLabel');
   label.innerHTML = `<span class="m-long">${esc(monthLabel(view))}</span><span class="m-short">${esc(monthLabel(view, true))}</span>`;
   label.classList.toggle('is-current', isCurrent);
-  label.setAttribute('aria-label', `${monthLabel(view)}${isCurrent ? '' : ', tap to jump to this month'}`);
+  const span = budgetStartDay(state) > 1 ? periodSpan(view) : '';
+  label.setAttribute('aria-label', `${monthLabel(view)}${span ? `, ${span}` : ''}${isCurrent ? '' : ', tap to jump to this month'}`);
+  label.title = span || (isCurrent ? '' : 'Jump to this month');
 
-  $('#setup').hidden = Object.keys(state.budgets).length > 0;
+  $('#setup').hidden = Object.keys(state.budgets).length > 0 || !!(state.paySchedule && state.paySchedule.ask);
   $('#hideBtn').setAttribute('aria-pressed', String(hidden));
   $('#hideBtn').setAttribute('aria-label', hidden ? 'Show amounts' : 'Hide amounts');
   $('#remaining').title = hidden ? 'Tap to show amounts' : 'Tap to hide amounts';
 
   safely('chart', renderChartArea);
 
-  $('#budgetValue').textContent = fmt(s.budget.amount);
-  const extras = [];
-  if (s.budget.carry) extras.push(`${s.budget.carry > 0 ? '+' : '−'}${fmt(Math.abs(s.budget.carry))} from ${monthName(addMonths(view, -1))}`);
-  if (s.budget.adjust) extras.push(`${s.budget.adjust > 0 ? '+' : '−'}${fmt(Math.abs(s.budget.adjust))} this month`);
-  if (s.budget.rewards) extras.push(`+${fmt(s.budget.rewards)} cash back`);
-  $('#budgetFrom').textContent = extras.length
-    ? extras.join(', ')
-    : s.budget.from && s.budget.from !== view ? `Set in ${monthLabel(s.budget.from)}` : '';
+  $('#budgetValue').textContent = statMoney(s.budget.amount);
+  $('#budgetFrom').textContent = budgetNote(s);
 
   const planned = state.categories.reduce((t, c) => t + (c.limit > 0 ? c.limit : 0), 0);
-  $('#spentValue').textContent = fmt(s.spent);
+  $('#spentValue').textContent = statMoney(s.spent);
   $('#spentSub').textContent = planned > 0
-    ? `of ${fmt(planned)} planned`
-    : s.purchases.length ? `${s.purchases.length} purchase${s.purchases.length === 1 ? '' : 's'}` : 'Log groceries, gas, eating out';
-  $('#dueValue').textContent = fmt(s.due);
-  $('#paidValue').textContent = `${fmt(s.paid)} paid so far`;
+    ? `of ${statMoney(planned)}`
+    : s.purchases.length ? `${s.purchases.length} purchase${s.purchases.length === 1 ? '' : 's'}` : 'Nothing logged';
+  $('#dueValue').textContent = statMoney(s.due);
+  const unpaid = s.items.filter((e) => !s.paidMap[e.id]).length;
+  $('#paidValue').textContent = s.items.length ? (unpaid ? `${unpaid} bill${unpaid === 1 ? '' : 's'}` : 'All paid') : 'No bills';
   $('#countValue').textContent = s.items.length ? String(s.items.length) : '';
 
+  safely('payday card', renderPaydayCard);
+  safely('pay question', renderPayAsk);
   safely('leftover card', renderLeftoverCard);
+  safely('up next', () => renderUpNext(s));
   safely('recommendations', () => renderRecs());
   safely('bills', () => renderList(s));
   safely('spending', () => renderSpending(s));
@@ -544,13 +639,14 @@ function renderRecs() {
 // One short subtitle line per row: when it is due and the single most useful detail.
 function metaFor(e, skipped = false, late = false) {
   const bits = [];
-  const day = e.dueDay ? ordinal(e.dueDay) : null;
+  const bm = billMonth(state, e, view);
+  const day = dueLabel(e);
 
   if (skipped) {
     bits.push('<span>Not counted this month</span>');
     if (e.type === 'bnpl') {
-      const left = bnplRemaining(e, view);
-      bits.push(`<span>${left} payment${left === 1 ? '' : 's'} from ${esc(monthLabel(addMonths(view, 1), true))}</span>`);
+      const left = bnplRemaining(e, bm);
+      bits.push(`<span>${left} payment${left === 1 ? '' : 's'} from ${esc(monthLabel(addMonths(bm, 1), true))}</span>`);
     }
     return bits.join('');
   }
@@ -559,7 +655,7 @@ function metaFor(e, skipped = false, late = false) {
   else if (day) bits.push(`<span>${OPTIONAL.includes(e.type) ? 'On the' : 'Due'} ${day}</span>`);
 
   if (e.type === 'bnpl') {
-    const left = bnplRemaining(e, view);
+    const left = bnplRemaining(e, bm);
     bits.push(`<span>${left === 1 ? 'Last payment' : `${left} payments left`}</span>`);
   } else if (cashbackFor(e) > 0 && !(e.balance > 0)) {
     bits.push(`<span>${e.cashback}% cash back</span>`);
@@ -587,10 +683,17 @@ function upcomingMeta(e) {
   return `<span>Renews ${esc(date)}</span><span>Yearly</span>`;
 }
 
-// Unpaid and past its due day in the current month. Contributions and transfers are never late.
+// When a bill is due: "15th" in calendar months, or a date like "Jan 1" when the budget
+// starts on payday, since its bills cross into the next calendar month.
+function dueLabel(e) {
+  if (!e.dueDay) return null;
+  return budgetStartDay(state) > 1 ? shortDate(dueDate(state, e, view)) : ordinal(e.dueDay);
+}
+
+// Unpaid and past its due date in the current month. Contributions and transfers are never late.
 function isLate(e, paidMap) {
-  return !paidMap[e.id] && view === monthKey() && e.dueDay && !OPTIONAL.includes(e.type)
-    && Math.min(e.dueDay, daysInMonth(view)) < new Date().getDate();
+  const due = dueDate(state, e, view);
+  return !paidMap[e.id] && view === nowMonth() && !!due && !OPTIONAL.includes(e.type) && due < todayISO();
 }
 
 const DONE_WORD = { roth: ['Contributed', 'contributed'], savings: ['Transferred', 'transferred'] };
@@ -608,7 +711,7 @@ function detailFor(e) {
     return `Renews in ${monthLabel(when)}${e.dueDay ? ` on the ${ordinal(e.dueDay)}` : ''} for ${fmt(e.payment)}, about ${fmt(e.payment / 12)} a month.`;
   }
   if (e.type === 'bnpl') {
-    const left = bnplRemaining(e, view);
+    const left = bnplRemaining(e, billMonth(state, e, view));
     return left === 1 ? 'Last payment this month.' : `${left} payments left, the last in ${monthLabel(bnplEndMonth(e))}.`;
   }
   if (HAS_BALANCE.includes(e.type)) {
@@ -656,9 +759,9 @@ function rowHTML({ id, cls = '', left = '', name, meta, amount, swipe = null, ri
 
 function renderList(s) {
   const { sort, paidLast } = state.settings;
-  const ordered = sortExpenses(s.items, sort, s.paidMap, paidLast);
+  const ordered = sortExpenses(s.items, sort, s.paidMap, paidLast, budgetStartDay(state));
   // Plans not counted this month always sit at the end of the list.
-  const skipped = sortExpenses(s.skipped, sort);
+  const skipped = sortExpenses(s.skipped, sort, {}, true, budgetStartDay(state));
 
   const total = s.items.length + skipped.length;
   $('#empty').hidden = total + s.upcoming.length > 0;
@@ -724,7 +827,7 @@ function togglePaid(id, { announce = false } = {}) {
   const e = state.expenses.find((x) => x.id === id);
   if (!e) return;
   const before = JSON.stringify(state);
-  const map = (state.paid[view] ||= {});
+  const map = (state.paid[billMonth(state, e, view)] ||= {});
   let balance = null;
   if (map[id]) {
     const rec = map[id];
@@ -735,7 +838,7 @@ function togglePaid(id, { announce = false } = {}) {
     delete map[id];
   } else {
     let rec = true;
-    if (view === monthKey()) {
+    if (view === nowMonth()) {
       const next = balanceAfterPaid(e);
       if (next != null) {
         rec = { delta: round2(next - Number(e.balance)) };
@@ -764,12 +867,13 @@ function togglePaid(id, { announce = false } = {}) {
 function removeExpense(id) {
   const e = state.expenses.find((x) => x.id === id);
   if (!e) return;
-  const startedEarlier = monthDiff(e.start, view) > 0;
+  const bm = billMonth(state, e, view);
+  const startedEarlier = monthDiff(e.start, bm) > 0;
   withUndo(startedEarlier ? `${e.name} removed from ${monthLabel(view)} on` : `${e.name} removed`, () => {
     if (startedEarlier) {
-      state.expenses = state.expenses.map((x) => (x.id === e.id ? { ...x, end: addMonths(view, -1) } : x));
+      state.expenses = state.expenses.map((x) => (x.id === e.id ? { ...x, end: addMonths(bm, -1) } : x));
       for (const [m, map] of Object.entries(state.paid)) {
-        if (monthDiff(view, m) >= 0) delete map[e.id];
+        if (monthDiff(bm, m) >= 0) delete map[e.id];
       }
     } else {
       state.expenses = state.expenses.filter((x) => x.id !== e.id);
@@ -791,7 +895,7 @@ $('#list').addEventListener('click', (ev) => {
   if (btn.dataset.action === 'include') {
     const e = state.expenses.find((x) => x.id === id);
     if (!e) return;
-    e.skip = (e.skip || []).filter((k) => k !== view);
+    e.skip = (e.skip || []).filter((k) => k !== billMonth(state, e, view));
     save();
     render();
     toast(`${e.name} counted in ${monthLabel(view)}`);
@@ -1028,8 +1132,8 @@ let padMode = { kind: 'buy', id: null };
 let padCat = null;
 
 function defaultBuyDate() {
-  if (view === monthKey()) return todayISO();
-  return `${view}-01`;
+  if (view === nowMonth()) return todayISO();
+  return periodRange(state, view).start;
 }
 
 function renderPadCats() {
@@ -1045,21 +1149,30 @@ function updatePad() {
     const sub = document.querySelector('input[name="padSign"]:checked').value === 'sub';
     $('#padTitle').textContent = sub ? `Subtract from ${monthName(view)}` : `Add to ${monthName(view)}`;
     $('#padSave').textContent = sub ? `Subtract from ${monthName(view)}` : `Add to ${monthName(view)}`;
+  } else if (padMode.kind === 'paycheck') {
+    $('#padSave').textContent = 'Save paycheck';
   } else {
     $('#padSave').textContent = padMode.id ? 'Save' : 'Log purchase';
   }
 }
 
 function openPad(kind, opts = {}) {
-  padMode = { kind, id: opts.id || null };
+  padMode = { kind, id: opts.id || null, date: opts.date || null };
   $('#padError').textContent = '';
   const isBuy = kind === 'buy';
-  $('#padSign').hidden = isBuy;
+  const isPay = kind === 'paycheck';
+  $('#padNote').hidden = isPay;
+  $('#padSign').hidden = isBuy || isPay;
   $('#padCats').hidden = !isBuy;
   $('#padDate').hidden = !isBuy;
   $('#padToBill').hidden = !isBuy || !!opts.id;
-  $('#padDelete').hidden = !opts.id;
-  if (isBuy) {
+  $('#padDelete').hidden = !opts.id && !(isPay && state.paychecks[opts.date] != null);
+  if (isPay) {
+    $('#padTitle').textContent = `Paycheck, ${shortDate(opts.date)}`;
+    const had = state.paychecks[opts.date];
+    const est = (monthSummary(state, periodOf(state, opts.date)).budget.pay?.checks || []).find((c) => c.date === opts.date);
+    pad.set(had != null ? Number(had) : est && est.estimate ? est.amount : 0);
+  } else if (isBuy) {
     const p = opts.id ? state.purchases.find((x) => x.id === opts.id) : null;
     $('#padTitle').textContent = p ? 'Edit purchase' : 'Log purchase';
     const wanted = p ? p.cat : state.settings.lastCat;
@@ -1112,6 +1225,11 @@ $('#padSave').addEventListener('click', () => {
     return;
   }
   const note = $('#padNote').value.trim().slice(0, 40);
+  if (padMode.kind === 'paycheck') {
+    closeDialog(padDialog);
+    savePaycheck(padMode.date, amount);
+    return;
+  }
   if (padMode.kind === 'adjust') {
     const signed = document.querySelector('input[name="padSign"]:checked').value === 'sub' ? -amount : amount;
     closeDialog(padDialog);
@@ -1127,7 +1245,7 @@ $('#padSave').addEventListener('click', () => {
   }
   const editing = padMode.id;
   closeDialog(padDialog);
-  const elsewhere = date.slice(0, 7) !== view ? ` in ${monthLabel(date.slice(0, 7))}` : '';
+  const elsewhere = periodOf(state, date) !== view ? ` in ${monthLabel(periodOf(state, date))}` : '';
   withUndo(editing ? 'Purchase saved' : `Logged ${fmt(amount)} for ${catName(padCat)}${elsewhere}`, () => {
     state.settings.lastCat = padCat;
     if (editing) {
@@ -1139,10 +1257,21 @@ $('#padSave').addEventListener('click', () => {
 });
 
 $('#padDelete').addEventListener('click', () => {
-  const id = padMode.id;
   closeDialog(padDialog);
-  removePurchase(id);
+  if (padMode.kind === 'paycheck') {
+    const date = padMode.date;
+    withUndo(`Paycheck for ${shortDate(date)} removed`, () => { delete state.paychecks[date]; });
+    return;
+  }
+  removePurchase(padMode.id);
 });
+
+// Save what a paycheck was. It sets the budget for the budget month it lands in.
+function savePaycheck(date, amount) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !(amount >= 0)) return;
+  const m = periodOf(state, date);
+  withUndo(() => `Paycheck saved. ${monthName(m)} budget is ${fmt(monthSummary(state, m).budget.amount)}`, () => { state.paychecks[date] = round2(amount); });
+}
 
 $('#padToBill').addEventListener('click', () => {
   closeDialog(padDialog);
@@ -1226,9 +1355,9 @@ function openExpense(id = null) {
   f.cashback.value = e?.cashback ?? '';
   f.cardSpend.value = e?.cardSpend ?? '';
   f.cashbackToBudget.checked = e ? e.cashbackToBudget !== false : true;
-  f.paymentsLeft.value = e && e.type === 'bnpl' ? bnplRemaining(e, view) : '';
+  f.paymentsLeft.value = e && e.type === 'bnpl' ? bnplRemaining(e, billMonth(state, e, view)) : '';
   f.recurring.checked = e ? !!e.recurring : true;
-  f.includeMonth.checked = !(e && isSkipped(e, view));
+  f.includeMonth.checked = !(e && isSkipped(e, billMonth(state, e, view)));
   const year = view.slice(0, 4);
   f.rothExtra.value = e?.extra?.[year] ?? '';
   f.catchUp.checked = !!e?.catchUp;
@@ -1305,6 +1434,10 @@ expenseForm.addEventListener('submit', (ev) => {
   e.type = type;
   e.payment = payment || 0;
   e.dueDay = f.dueDay.value ? dueRaw : null;
+  // A new bill starts with its first payment in this budget month, which for a bill due
+  // before payday is next calendar month's.
+  if (!existing) e.start = billMonth(state, e, view);
+  const bm = billMonth(state, e, view);
 
   if (HAS_BALANCE.includes(type) || type === 'savings' || type === 'roth') {
     const balance = parseNumber(f.balance.value);
@@ -1346,13 +1479,13 @@ expenseForm.addEventListener('submit', (ev) => {
         : 'Enter how many payments are left, starting next month.');
     }
     const skip = new Set(type === existing?.type ? e.skip || [] : []);
-    if (include) skip.delete(view);
-    else skip.add(view);
+    if (include) skip.delete(bm);
+    else skip.add(bm);
     e.skip = [...skip].sort();
     // Store the count relative to the plan's start month so earlier months keep their history.
-    e.paymentsLeft = left + paymentsBefore(e, view);
+    e.paymentsLeft = left + paymentsBefore(e, bm);
     e.recurring = true;
-    if (!include && state.paid[view]) delete state.paid[view][e.id];
+    if (!include && state.paid[bm]) delete state.paid[bm][e.id];
   } else {
     e.paymentsLeft = null;
     delete e.skip;
@@ -1440,7 +1573,7 @@ function renderDayLine(s) {
   const line = $('#leftoverLine');
   per.hidden = true;
   line.hidden = true;
-  const a = dailyAllowance(s.remaining, view);
+  const a = dailyAllowance(s.remaining, view, new Date(), state);
   if (a) {
     if (s.budget.amount > 0 && s.remaining > 0) {
       per.hidden = false;
@@ -1460,7 +1593,7 @@ function renderDayLine(s) {
 // On Home in the current month: last month ended and nobody has said what to do with what is left.
 function renderLeftoverCard() {
   const card = $('#leftoverCard');
-  const now = monthKey();
+  const now = nowMonth();
   const prev = addMonths(now, -1);
   const ps = view === now ? monthSummary(state, prev) : null;
   const show = !!ps && !ps.rollover && !!ps.budget.from && Math.abs(ps.leftover) >= 0.01;
@@ -1529,7 +1662,7 @@ function renderLeftover() {
 }
 
 function openLeftover(m) {
-  if (monthDiff(m, monthKey()) <= 0) return;
+  if (monthDiff(m, nowMonth()) <= 0) return;
   leftoverMonth = m;
   renderLeftover();
   if (!leftoverDialog.open) leftoverDialog.showModal();
@@ -1581,7 +1714,7 @@ function setRollover(m, choice) {
 
 // Carry over every month on its own. Turning it off keeps the carries that already happened.
 function setAutoCarry(on, from = null) {
-  const now = monthKey();
+  const now = nowMonth();
   withUndo(on ? 'Leftover money now carries over each month' : 'Carry over turned off', () => {
     if (on) {
       state.settings.rollover = 'carry';
@@ -1620,8 +1753,8 @@ $('#leftoverAuto').addEventListener('change', (ev) => {
   setAutoCarry(ev.target.checked, m);
 });
 $('#rolloverSwitch').addEventListener('change', (ev) => setAutoCarry(ev.target.checked));
-$('#leftoverCarry').addEventListener('click', () => setRollover(addMonths(monthKey(), -1), { to: 'next' }));
-$('#leftoverOptions').addEventListener('click', () => openLeftover(addMonths(monthKey(), -1)));
+$('#leftoverCarry').addEventListener('click', () => setRollover(addMonths(nowMonth(), -1), { to: 'next' }));
+$('#leftoverOptions').addEventListener('click', () => openLeftover(addMonths(nowMonth(), -1)));
 $('#leftoverLine').addEventListener('click', () => openLeftover(view));
 
 /* ---------- budget sheet ---------- */
@@ -1632,16 +1765,30 @@ const budgetForm = $('#budgetForm');
 function renderBudgetSheet() {
   const s = monthSummary(state, view);
   const name = monthName(view);
+  const pay = s.budget.pay;
   $('#budgetTitle').textContent = `${name} budget`;
   $('#budgetTotal').textContent = fmt(s.budget.amount);
+  $('#budgetForm').hidden = !!pay;
+  $('#checkBox').hidden = !pay;
+  if (pay) {
+    $('#checkList').innerHTML = pay.checks.length ? pay.checks.map((c) => `
+      <li>
+        <span class="adj-amt ${c.entered ? 'up' : ''}">${esc(fmt(c.amount))}</span>
+        <span class="adj-note">${esc(c.entered ? `Paycheck ${shortDate(c.date)}` : `${shortDate(c.date)}, ${c.date <= todayISO() ? 'not entered' : 'estimate'}`)}</span>
+        <button class="carry-btn" type="button" data-check="${esc(c.date)}">${c.entered ? 'Edit' : 'Enter'}</button>
+      </li>`).join('') : '<li><span class="adj-note">No payday falls in this month.</span></li>';
+  }
   const prev = addMonths(view, -1);
-  let breakdown = `${fmt(s.budget.base)} monthly budget`;
+  let breakdown = pay
+    ? `${fmt(s.budget.base)} from ${pay.checks.length === 1 ? 'your paycheck' : `${pay.checks.length} paychecks`}`
+    : `${fmt(s.budget.base)} monthly budget`;
   if (s.budget.carry) breakdown += ` ${s.budget.carry > 0 ? '+' : '−'} ${fmt(Math.abs(s.budget.carry))} from ${monthName(prev)}`;
   if (s.budget.adjust) breakdown += ` ${s.budget.adjust > 0 ? '+' : '−'} ${fmt(Math.abs(s.budget.adjust))} for ${name}`;
   if (s.budget.rewards) breakdown += ` + ${fmt(s.budget.rewards)} cash back`;
-  $('#budgetBreak').textContent = s.budget.adjust || s.budget.rewards || s.budget.carry
+  const span = budgetStartDay(state) > 1 ? `. ${periodSpan(view).replace(/ (\d)/g, '\u00a0$1')}` : '';
+  $('#budgetBreak').textContent = (s.budget.adjust || s.budget.rewards || s.budget.carry || pay
     ? breakdown
-    : s.budget.from && s.budget.from !== view ? `Monthly budget, set in ${monthLabel(s.budget.from)}` : 'Monthly budget';
+    : s.budget.from && s.budget.from !== view ? `Monthly budget, set in ${monthLabel(s.budget.from)}` : 'Monthly budget') + span;
   const carryRow = s.budget.carry ? `
     <li>
       <span class="adj-amt ${s.budget.carry >= 0 ? 'up' : 'down'}">${s.budget.carry >= 0 ? '+' : '−'}${fmt(Math.abs(s.budget.carry))}</span>
@@ -1715,10 +1862,33 @@ $('#setupForm').addEventListener('submit', (ev) => {
 });
 
 $('#editBudget').addEventListener('click', () => openBudget());
-$('#budgetPlus').addEventListener('click', () => openPad('adjust', { sign: 'add' }));
-$('#budgetMinus').addEventListener('click', () => openPad('adjust', { sign: 'sub' }));
+$('#checkList').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-check]');
+  if (!btn) return;
+  closeDialog(budgetDialog);
+  openPad('paycheck', { date: btn.dataset.check });
+});
+$('#checkSchedule').addEventListener('click', () => { closeDialog(budgetDialog); openPay(); });
 $('#sheetPlus').addEventListener('click', () => { closeDialog(budgetDialog); openPad('adjust', { sign: 'add' }); });
 $('#sheetMinus').addEventListener('click', () => { closeDialog(budgetDialog); openPad('adjust', { sign: 'sub' }); });
+$('#paydayEnter').addEventListener('click', () => openPad('paycheck', { date: $('#paydayCard').dataset.date }));
+$('#paydaySame').addEventListener('click', () => {
+  const card = $('#paydayCard');
+  savePaycheck(card.dataset.date, Number(card.dataset.amount));
+});
+$('#payAskSet').addEventListener('click', () => openPay());
+$('#payAskLater').addEventListener('click', () => {
+  state.settings.payAsked = true;
+  save();
+  render();
+  toast('You can set it any time in Settings');
+});
+$('#setupPay').addEventListener('click', () => openPay());
+$('#upNextAll').addEventListener('click', () => showTab('expenses', { sub: 'bills' }));
+$('#upNext').addEventListener('click', (ev) => {
+  const row = ev.target.closest('[data-next]');
+  if (row) openExpense(row.dataset.next);
+});
 $('#spentRow').addEventListener('click', () => showTab('expenses', { sub: 'spending' }));
 $('#dueRow').addEventListener('click', () => showTab('expenses', { sub: 'bills' }));
 $('#homeRecsMore').addEventListener('click', () => showTab('insights'));
@@ -1907,7 +2077,7 @@ function trendChange(r) {
 }
 
 function renderTrends() {
-  const now = monthKey();
+  const now = nowMonth();
   // A month that has not started yet has nothing to compare, so trends show this month.
   const m = monthDiff(view, now) < 0 ? now : view;
   const tr = spendingTrend(state, m);
@@ -1990,9 +2160,10 @@ const payForm = $('#payForm');
 
 function describeSchedule(s) {
   if (!s) return 'Not set';
-  const money = s.amount > 0 ? `, ${fmt(s.amount)} each` : '';
-  if (s.kind === 'semimonthly') return `Twice a month on the ${s.days.map((d) => ordinal(d)).join(' and ')}${money}`;
-  if (s.kind === 'monthly') return `Monthly on the ${ordinal(s.days[0])}${money}`;
+  const money = s.ask ? ', asks each payday' : s.amount > 0 ? `, ${fmt(s.amount)} each` : '';
+  const start = budgetStartDay(state) > 1 ? ', budget starts on payday' : '';
+  if (s.kind === 'semimonthly') return `Twice a month on the ${s.days.map((d) => ordinal(d)).join(' and ')}${start}${money}`;
+  if (s.kind === 'monthly') return `Monthly on the ${ordinal(s.days[0])}${start}${money}`;
   const from = s.anchor ? shortDate(s.anchor) : '';
   return `${s.kind === 'weekly' ? 'Weekly' : 'Every 2 weeks'}, from ${from}${money}`;
 }
@@ -2012,23 +2183,36 @@ function renderPaychecks() {
     $('#payBody').innerHTML = '<div class="pay-empty"><p>No paydays fall in this month with your schedule.</p></div>';
     return;
   }
-  const short = (d) => new Date(Number(view.slice(0, 4)), Number(view.slice(5)) - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const crosses = budgetStartDay(state) > 1;
+  const when = (b) => (crosses ? shortDate(b.date) : ordinal(b.due));
+  const howMuch = (g) => {
+    if (plan.fromBudget) return ' (your budget split evenly)';
+    if (plan.fromPay) return g.entered ? '' : ' (estimate)';
+    return '';
+  };
   $('#payBody').innerHTML = plan.groups.map((g, i) => `
     <div class="pay-group">
       <div class="pay-head">
-        <span class="pay-title">Paycheck ${i + 1} · ${esc(short(g.day))}</span>
+        <span class="pay-title">Paycheck ${i + 1} · ${esc(shortDate(g.date))}</span>
         <span class="pay-left ${g.left < 0 ? 'down' : ''}">${g.left < 0 ? 'Short ' : ''}${esc(fmt(Math.abs(g.left)))}${g.left < 0 ? '' : ' left'}</span>
       </div>
-      <p class="pay-sub">${esc(fmt(g.amount))}${plan.fromBudget ? ' (your budget split evenly)' : ''}, covers ${esc(fmt(g.total))} in bills</p>
+      <p class="pay-sub">${esc(fmt(g.amount))}${howMuch(g)}, covers ${esc(fmt(g.total))} in bills</p>
       <ul class="pay-bills">${g.bills.length ? g.bills.map((b) => `
-        <li><span class="${b.early ? 'early' : ''}">${esc(b.e.name)}${b.due ? ` · ${b.early ? `due the ${ordinal(b.due)}, before this payday` : ordinal(b.due)}` : ''}</span><span>${esc(fmt(b.e.payment))}</span></li>`).join('') : '<li><span>No bills due before the next paycheck</span><span></span></li>'}
+        <li><span class="${b.early ? 'early' : ''}">${esc(b.e.name)}${b.date ? ` · ${b.early ? `due ${crosses ? shortDate(b.date) : `the ${ordinal(b.due)}`}, before this payday` : when(b)}` : ''}</span><span>${esc(fmt(b.e.payment))}</span></li>`).join('') : '<li><span>No bills due before the next paycheck</span><span></span></li>'}
       </ul>
     </div>`).join('');
 }
 
 function syncPayFields() {
-  const kind = payForm.elements.kind.value;
+  const f = payForm.elements;
+  const kind = f.kind.value;
   payForm.querySelectorAll('[data-pay]').forEach((el) => { el.hidden = !el.dataset.pay.split(' ').includes(kind); });
+  $('#payAmountLabel').textContent = f.ask.checked ? 'Usual take-home per paycheck' : 'Take-home per paycheck';
+  f.amount.placeholder = f.ask.checked ? 'Optional, used until you enter one' : 'Splits your budget evenly';
+  const first = kind === 'monthly' ? parseInt(f.dayM.value, 10) : Math.min(parseInt(f.day1.value, 10) || 99, parseInt(f.day2.value, 10) || 99);
+  $('#payStartHint').textContent = first >= 2 && first <= 31
+    ? `Each budget month runs from the ${ordinal(first)} to the day before the next payday. Bills due before the ${ordinal(first)} come out of the paycheck before.`
+    : 'Bills due before payday come out of the paycheck before.';
 }
 
 function openPay() {
@@ -2042,12 +2226,16 @@ function openPay() {
   f.dayM.value = s?.kind === 'monthly' ? s.days[0] : 1;
   f.anchor.value = s?.anchor || todayISO();
   f.amount.value = s?.amount ?? '';
+  f.weekend.value = s ? (s.weekend || 'same') : 'before';
+  f.startBudget.checked = s ? !!s.startBudget : true;
+  f.ask.checked = s ? !!s.ask : true;
   $('#payClear').hidden = !s;
   syncPayFields();
   payDialog.showModal();
 }
 
-payForm.addEventListener('change', (ev) => { if (ev.target.name === 'kind') syncPayFields(); });
+payForm.addEventListener('change', syncPayFields);
+payForm.addEventListener('input', (ev) => { if (['day1', 'day2', 'dayM'].includes(ev.target.name)) syncPayFields(); });
 
 payForm.addEventListener('submit', (ev) => {
   ev.preventDefault();
@@ -2083,16 +2271,29 @@ payForm.addEventListener('submit', (ev) => {
     schedule = { kind, anchor: f.anchor.value };
   }
   if (amount > 0) schedule.amount = amount;
+  if (kind === 'semimonthly' || kind === 'monthly') {
+    schedule.weekend = f.weekend.value === 'same' ? null : f.weekend.value;
+    schedule.startBudget = f.startBudget.checked;
+  }
+  schedule.ask = f.ask.checked;
+  const wasCurrent = view === nowMonth();
   state.paySchedule = schedule;
+  state.settings.payAsked = true;
+  // A new payday start can move today into another budget month.
+  if (wasCurrent) view = nowMonth();
   save();
   closeDialog(payDialog);
   render();
-  toast('Pay schedule saved');
+  toast(budgetStartDay(state) > 1 ? `Pay schedule saved. ${monthName(view)} runs ${periodSpan(view)}` : 'Pay schedule saved');
 });
 
 $('#payClear').addEventListener('click', () => {
   closeDialog(payDialog);
-  withUndo('Pay schedule removed', () => { state.paySchedule = null; });
+  const wasCurrent = view === nowMonth();
+  withUndo('Pay schedule removed', () => {
+    state.paySchedule = null;
+    if (wasCurrent) view = nowMonth();
+  });
 });
 
 $('#payEdit').addEventListener('click', openPay);
@@ -2380,7 +2581,7 @@ $('#importConfirm').addEventListener('click', () => {
   closeDialog(importDialog);
   withUndo('Data brought in', () => {
     state = next;
-    view = monthKey();
+    view = nowMonth();
   });
 });
 
@@ -2423,7 +2624,7 @@ $('#importFile').addEventListener('change', async (ev) => {
 $('#eraseBtn').addEventListener('click', () => {
   withUndo('All data erased', () => {
     state = blank();
-    view = monthKey();
+    view = nowMonth();
   });
 });
 
@@ -2659,7 +2860,7 @@ $('#remaining').addEventListener('click', () => setHidden(!hidden));
 $('#prevMonth').addEventListener('click', () => changeMonth(-1));
 $('#nextMonth').addEventListener('click', () => changeMonth(1));
 $('#monthLabel').addEventListener('click', () => {
-  const now = monthKey();
+  const now = nowMonth();
   if (now !== view) changeMonth(monthDiff(view, now));
 });
 

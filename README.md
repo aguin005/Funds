@@ -14,7 +14,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="190" alt="Home screen showing $927.81 left after expenses, a chart of the month, and the Budget, Spent and Still due rows">
+  <img src="docs/screenshots/home.png" width="190" alt="Home screen showing $1,012.31 left until payday on Jan 8, $34 a day for 29 days, a chart of the pay month, Budget, Spent and Still due, and the next three bills">
+  <img src="docs/screenshots/payday.png" width="190" alt="The day after payday, Funds asks How much did you get paid on Dec 9, with Enter amount and Same, $3,150.00 buttons">
   <img src="docs/screenshots/bills.png" width="190" alt="Bills list with Affirm, Netflix, Chase Freedom and a car loan due, and rent and savings marked paid">
   <img src="docs/screenshots/log-purchase.png" width="190" alt="Log purchase sheet with a large keypad entering $18.50 for Dining">
   <img src="docs/screenshots/debt-free-plan.png" width="190" alt="Debt-free plan showing Debt-free by April 2029 with a payoff chart and paycheck plan">
@@ -24,14 +25,23 @@
 
 ## About Funds
 
-Funds puts your whole month on one screen: your budget, every bill and card payment, what you have spent, and the number that matters most, what's left. Add your credit cards, Affirm and Klarna plans, loans, rent and subscriptions once, and Funds carries them into every month, with a plan to get out of debt and advice built from your own numbers.
+Funds puts your whole month on one screen: your budget, every bill and card payment, what you have spent, and the number that matters most, what's left until your next paycheck. Add your credit cards, Affirm and Klarna plans, loans, rent and subscriptions once, and Funds carries them into every month, with a plan to get out of debt and advice built from your own numbers.
 
 No account, no ads and no bank login. Everything you enter stays on your phone.
 
 ## Features
 
 ### See what's left at a glance
-One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day for the rest of the month, like "$37 a day for 25 days". The chart steps down on each due date and purchase, so you can drag across it to see where you will be on any day. Switch to 3M, 6M or 1Y to look ahead.
+One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day until payday, like "$34 a day for 29 days". The chart steps down on each due date and purchase, solid for the days behind you and dashed for the days ahead, so you can drag across it to see where you will be on any day. Below it, three tiles show your budget, what you have spent and what is still due, and **Up next** lists the next three bills with their dates. Switch to 3M, 6M or 1Y to look ahead.
+
+### A budget that runs from payday to payday
+Tell Funds when you get paid: weekly, every 2 weeks, twice a month or monthly. If you are paid monthly or twice a month, each budget month starts on payday instead of the 1st. Paid on the 9th? December's budget runs from Dec 9 up to your January payday, and a bill due on the 3rd comes out of the paycheck before it, since that is the money that pays it.
+
+- **Weekend paydays.** When the 9th lands on a weekend, choose whether your pay arrives the Friday before or the Monday after, and the budget month moves with it.
+- **Pay that changes.** On payday, Funds asks how much you got and makes that the month's budget. Until you answer, it uses your last paycheck as an estimate. Tap **Same** if nothing changed.
+- **Paid weekly or every 2 weeks?** Your budget months stay on the calendar, and each paycheck that lands in a month adds to its budget.
+
+Prefer a fixed monthly budget? Skip the pay schedule, or turn off **Start each budget month on payday**, and Funds works month by month as before.
 
 ### Every kind of bill in one list
 Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills, monthly and yearly subscriptions, savings and Roth IRA contributions, with the account value for your net worth. Start typing a name like Netflix or Chase and Funds fills in the type for you.
@@ -55,7 +65,7 @@ Compare this month with last month, category by category, like "Dining up 30% fr
 See the month you will be debt-free across all your cards and loans, using the avalanche or snowball method. Funds shows the order they get paid off and how much interest an extra monthly payment saves.
 
 ### Plan every paycheck
-Set your pay schedule (weekly, every 2 weeks, twice a month or monthly) and see which bills each paycheck covers and what is left from each one, so you know ahead of time when a paycheck runs short.
+With your pay schedule set, see which bills each paycheck covers and what is left from each one, so you know ahead of time when a paycheck runs short.
 
 ### Goals that track themselves
 Save toward an emergency fund, a trip or anything else. Link a goal to a savings account and it follows the balance, along with the monthly amount needed to reach it by your date.
@@ -64,7 +74,7 @@ Save toward an emergency fund, a trip or anything else. Link a goal to a savings
 Personal recommendations on what to pay first, high interest, credit utilization, pay later plans, subscriptions, emergency fund coverage, your Roth IRA room, and whether your cash back covers the interest you pay.
 
 ### Cash back and budget changes
-Earn 3% back on a card? Funds adds it to your budget. Got a bonus or a surprise bill? Tap **+** or **−** to change this month's budget only.
+Earn 3% back on a card? Funds adds it to your budget. Got a bonus or a surprise bill? Tap **Budget** on Home, then **+ Add** or **− Subtract** to change this month's budget only.
 
 ### Reminders on your calendar
 Export due dates to your phone's calendar as repeating events with reminders, including yearly renewals.
@@ -160,7 +170,7 @@ Then open http://localhost:8000.
 | `index.html` | Page layout, tabs and sheets |
 | `styles.css` | Black and lime theme, responsive layout |
 | `app.js` | UI, localStorage, import and export |
-| `logic.js` | Month math, spending, spending trends, leftover carry over, daily allowance, payoff math and the recommendation rules |
+| `logic.js` | Month math, payday-to-payday budget months, spending, spending trends, leftover carry over, daily allowance, payoff math and the recommendation rules |
 | `plan.js` | Debt-free plan, net worth, paychecks, goals and balance updates |
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
 | `chart.js` | The line charts you can drag across |
@@ -179,10 +189,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=10` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 10 to 11:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=11` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 11 to 12:
 
 ```bash
-sed -i 's/?v=10/?v=11/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v10/funds-v11/; s/const V = '10'/const V = '11'/" sw.js
+sed -i 's/?v=11/?v=12/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v11/funds-v12/; s/const V = '11'/const V = '12'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

@@ -88,10 +88,13 @@ export const SORTS = {
   },
 };
 
-export function sortExpenses(list, key = 'due', paidMap = {}, paidLast = true) {
+// With the budget starting on payday (startDay), bills due before payday sort last,
+// since they fall in the next calendar month.
+export function sortExpenses(list, key = 'due', paidMap = {}, paidLast = true, startDay = 1) {
   const cmp = (SORTS[key] || SORTS.due).cmp;
   const rank = (e) => (paidLast && paidMap[e.id] ? 1 : 0);
-  return [...list].sort((a, b) => rank(a) - rank(b) || cmp(a, b));
+  const when = (e) => (startDay > 1 && e.dueDay && e.dueDay < startDay ? { ...e, dueDay: e.dueDay + 31 } : e);
+  return [...list].sort((a, b) => rank(a) - rank(b) || cmp(when(a), when(b)));
 }
 
 /* ---------- months ---------- */
@@ -132,6 +135,158 @@ export function ordinal(n) {
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
 }
 
+/* ---------- budget months that start on payday ---------- */
+
+// Dates are 'YYYY-MM-DD' strings. Day math runs in UTC so clock changes never shift a day.
+const DAY = 864e5;
+const pad2 = (n) => String(n).padStart(2, '0');
+export const isoDate = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const utcOf = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+const isoOfUTC = (t) => {
+  const d = new Date(t);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+};
+export const addDays = (iso, n) => isoOfUTC(utcOf(iso) + n * DAY);
+export const daysBetween = (a, b) => Math.round((utcOf(b) - utcOf(a)) / DAY);
+const asIso = (date) => (typeof date === 'string' ? date : isoDate(date));
+
+// Paydays (day numbers) in calendar month m for a pay schedule, before any weekend move.
+export function paydays(schedule, m) {
+  if (!schedule) return [];
+  const dim = daysInMonth(m);
+  if (schedule.kind === 'semimonthly') {
+    return [...new Set((schedule.days || []).map((d) => Math.min(Math.max(1, Number(d) || 1), dim)))].sort((a, b) => a - b);
+  }
+  if (schedule.kind === 'monthly') return [Math.min(Math.max(1, Number(schedule.days?.[0]) || 1), dim)];
+  if ((schedule.kind === 'biweekly' || schedule.kind === 'weekly') && /^\d{4}-\d{2}-\d{2}$/.test(schedule.anchor || '')) {
+    const step = schedule.kind === 'weekly' ? 7 : 14;
+    const anchor = utcOf(schedule.anchor);
+    const first = utcOf(`${m}-01`);
+    const last = utcOf(`${m}-${pad2(dim)}`);
+    let k = Math.ceil((first - anchor) / (step * DAY));
+    const out = [];
+    for (let t = anchor + k * step * DAY; t <= last; k += 1, t = anchor + k * step * DAY) {
+      out.push(new Date(t).getUTCDate());
+    }
+    return out;
+  }
+  return [];
+}
+
+// A payday on a Saturday or Sunday moves to the Friday before or the Monday after, when set.
+export function shiftForWeekend(iso, rule) {
+  if (rule !== 'before' && rule !== 'after') return iso;
+  const dow = new Date(utcOf(iso)).getUTCDay();
+  if (dow === 6) return addDays(iso, rule === 'before' ? -1 : 2);
+  if (dow === 0) return addDays(iso, rule === 'before' ? -2 : 1);
+  return iso;
+}
+
+const fixedDays = (p) => p && (p.kind === 'monthly' || p.kind === 'semimonthly');
+
+// Day of the month each budget month starts on. With a monthly or twice-a-month pay schedule
+// and "Start my budget on payday" on, that is the first payday of the month. Otherwise the 1st.
+export function budgetStartDay(state) {
+  const p = state && state.paySchedule;
+  if (!p || !p.startBudget || !fixedDays(p)) return 1;
+  const days = (p.days || []).map(Number).filter((d) => d >= 1 && d <= 31);
+  return days.length ? Math.min(...days) : 1;
+}
+
+function startOf(state, m) {
+  const S = budgetStartDay(state);
+  if (S === 1) return `${m}-01`;
+  return shiftForWeekend(`${m}-${pad2(Math.min(S, daysInMonth(m)))}`, state.paySchedule.weekend);
+}
+
+// The dates budget month m covers: from its first payday to the day before next month's.
+// Without a payday start it is the calendar month.
+export function periodRange(state, m) {
+  const start = startOf(state, m);
+  const end = addDays(startOf(state, addMonths(m, 1)), -1);
+  return { start, end, days: daysBetween(start, end) + 1 };
+}
+
+// The budget month a date falls in.
+export function periodOf(state, date = new Date()) {
+  const iso = asIso(date);
+  let m = iso.slice(0, 7);
+  for (let i = 0; i < 3; i += 1) {
+    const r = periodRange(state, m);
+    if (iso < r.start) m = addMonths(m, -1);
+    else if (iso > r.end) m = addMonths(m, 1);
+    else break;
+  }
+  return m;
+}
+
+// The calendar month of the bill that falls in budget month m. A bill due before the budget
+// starts (rent on the 1st when pay comes on the 9th) is paid from the paycheck before it,
+// so it belongs to the budget month before its own.
+export function billMonth(state, e, m) {
+  const S = budgetStartDay(state);
+  return S > 1 && e.dueDay && e.dueDay < S ? addMonths(m, 1) : m;
+}
+
+// The date a bill comes due within budget month m, or null when it has no due day.
+export function dueDate(state, e, m) {
+  if (!e.dueDay) return null;
+  const bm = billMonth(state, e, m);
+  return `${bm}-${pad2(Math.min(e.dueDay, daysInMonth(bm)))}`;
+}
+
+// Whether a bill in budget month m is marked paid. Paid marks are saved under the bill's own month.
+export const isPaidIn = (state, e, m) => !!(state.paid && state.paid[billMonth(state, e, m)] || {})[e.id];
+
+// Payday dates that land in budget month m, moved for weekends when set.
+export function paydayDates(state, m, schedule = state && state.paySchedule) {
+  if (!schedule) return [];
+  const r = periodRange(state, m);
+  const move = fixedDays(schedule) ? schedule.weekend : null;
+  const out = new Set();
+  for (const k of [addMonths(m, -1), m, addMonths(m, 1)]) {
+    for (const d of paydays(schedule, k)) {
+      const iso = shiftForWeekend(`${k}-${pad2(d)}`, move);
+      if (iso >= r.start && iso <= r.end) out.add(iso);
+    }
+  }
+  return [...out].sort();
+}
+
+// With "Ask me on payday" on, budget month m's budget is the paychecks that land in it:
+// the amount entered for each payday, or until then an estimate from the paycheck before it.
+// Before any paycheck is entered, the estimate is the usual take-home amount, or the
+// monthly budget split across the paydays.
+export function payBudget(state, m) {
+  const sch = state && state.paySchedule;
+  if (!sch || !sch.ask) return null;
+  const dates = paydayDates(state, m, sch);
+  const got = state.paychecks || {};
+  const entered = Object.keys(got).filter((k) => Number.isFinite(Number(got[k]))).sort();
+  const fallback = getBudget(state.budgets || {}, m).amount;
+  const checks = dates.map((date) => {
+    if (got[date] != null && Number.isFinite(Number(got[date]))) return { date, amount: round2(Number(got[date])), entered: true };
+    const before = entered.filter((k) => k < date).pop();
+    let est = null;
+    if (before) est = Number(got[before]);
+    else if (sch.amount > 0) est = Number(sch.amount);
+    else if (fallback > 0) est = fallback / dates.length;
+    return { date, amount: round2(est || 0), entered: false, estimate: est != null };
+  });
+  return { amount: round2(checks.reduce((t, c) => t + c.amount, 0)), checks };
+}
+
+// Paydays in the current budget month that have come and still need an amount.
+export function paydaysToEnter(state, today = new Date()) {
+  const pay = payBudget(state, periodOf(state, today));
+  if (!pay) return [];
+  const t = asIso(today);
+  return pay.checks.filter((c) => !c.entered && c.date <= t);
+}
+
 /* ---------- expenses ---------- */
 
 // A skipped month still lists the expense but leaves it out of that month's totals.
@@ -166,7 +321,7 @@ export function nextRenewal(e, m) {
 // Yearly subscriptions that exist in month m but renew in another month.
 function upcomingYearly(state, m) {
   return state.expenses
-    .filter((e) => isYearly(e) && monthDiff(e.start, m) >= 0 && !(e.end && monthDiff(e.end, m) > 0) && !isScheduled(e, m))
+    .filter((e) => isYearly(e) && monthDiff(e.start, m) >= 0 && !(e.end && monthDiff(e.end, m) > 0) && !isScheduled(e, billMonth(state, e, m)))
     .sort((a, b) => monthDiff(m, nextRenewal(a, m)) - monthDiff(m, nextRenewal(b, m)));
 }
 
@@ -225,10 +380,14 @@ export const DEFAULT_CATEGORIES = [
   { id: 'other', name: 'Other', limit: null },
 ];
 
-// Purchases logged in month m, newest first.
+// Whether a purchase falls in budget month m.
+const inRange = (p, r) => typeof p.date === 'string' && p.date >= r.start && p.date <= r.end;
+
+// Purchases logged in budget month m, newest first.
 export function purchasesIn(state, m) {
+  const r = periodRange(state, m);
   return (state.purchases || [])
-    .filter((p) => typeof p.date === 'string' && p.date.slice(0, 7) === m)
+    .filter((p) => inRange(p, r))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0));
 }
 
@@ -253,16 +412,17 @@ const monthOnly = (m) => {
   return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'long' });
 };
 
-// Spending per category in month m, counting only days up to `through` when given.
+// Spending per category in budget month m, counting only its first `through` days when given.
 function spendingBy(state, m, through = null) {
   const cats = state.categories && state.categories.length ? state.categories : DEFAULT_CATEGORIES;
   const known = new Set(cats.map((c) => c.id));
   const fallback = (cats.find((c) => c.id === 'other') || cats[cats.length - 1]).id;
   const byCat = new Map(cats.map((c) => [c.id, 0]));
+  const r = periodRange(state, m);
+  const last = through != null ? addDays(r.start, through - 1) : r.end;
   let total = 0;
   for (const p of state.purchases || []) {
-    if (typeof p.date !== 'string' || p.date.slice(0, 7) !== m) continue;
-    if (through != null && Number(p.date.slice(8, 10)) > through) continue;
+    if (!inRange(p, r) || p.date > last) continue;
     const id = known.has(p.cat) ? p.cat : fallback;
     const amt = Number(p.amount) || 0;
     byCat.set(id, byCat.get(id) + amt);
@@ -281,11 +441,11 @@ const change = (now, before) => ({
 // Spending in month m against the month before, by category. While m is the current month,
 // both sides count only the days so far, so a half-finished month is compared fairly.
 export function spendingTrend(state, m, today = new Date()) {
-  const partial = m === monthKey(today);
-  const day = partial ? today.getDate() : null;
+  const partial = m === periodOf(state, today);
+  const day = partial ? daysBetween(periodRange(state, m).start, isoDate(today)) + 1 : null;
   const prev = addMonths(m, -1);
   const cur = spendingBy(state, m, day);
-  const old = spendingBy(state, prev, day == null ? null : Math.min(day, daysInMonth(prev)));
+  const old = spendingBy(state, prev, day == null ? null : Math.min(day, periodRange(state, prev).days));
   const rows = cur.cats
     .map((c) => ({ id: c.id, name: c.name, limit: c.limit, ...change(cur.byCat.get(c.id) || 0, old.byCat.get(c.id) || 0) }))
     .filter((r) => r.now > 0 || r.before > 0)
@@ -304,10 +464,12 @@ export function spendingTrend(state, m, today = new Date()) {
 
 // Total spending for the n months ending with m. Leaves out months before Funds was in use.
 export function spendingHistory(state, m, n = 6, today = new Date()) {
-  const now = monthKey(today);
+  const now = periodOf(state, today);
+  const dates = (state.purchases || []).map((p) => p.date).filter((d) => typeof d === 'string').sort();
   const firsts = [
     ...Object.keys(state.budgets || {}),
-    ...(state.purchases || []).map((p) => (typeof p.date === 'string' ? p.date.slice(0, 7) : null)).filter(Boolean),
+    ...Object.keys(state.paychecks || {}).map((d) => periodOf(state, d)),
+    ...(dates.length ? [periodOf(state, dates[0])] : []),
   ].sort();
   const first = firsts[0] || m;
   const out = [];
@@ -321,17 +483,19 @@ export function spendingHistory(state, m, n = 6, today = new Date()) {
 
 // Budget and bills for month m, before any money carries in from the month before.
 function monthCore(state, m) {
-  const base = getBudget(state.budgets, m);
+  const pay = payBudget(state, m);
+  const base = pay ? { amount: pay.amount, from: pay.checks.some((c) => c.entered || c.estimate) ? m : null, pay } : getBudget(state.budgets, m);
   const adjust = round2(adjustmentsFor(state, m).reduce((t, a) => t + (Number(a.amount) || 0), 0));
-  const items = state.expenses.filter((e) => isActive(e, m));
+  const items = state.expenses.filter((e) => isActive(e, billMonth(state, e, m)));
   // Cash back adds to the month's budget unless the card is set to leave it out.
   const rewards = round2(items.filter((e) => e.cashbackToBudget !== false).reduce((t, e) => t + cashbackFor(e), 0));
   return { base, adjust, rewards, items, own: round2(base.amount + adjust + rewards), total: round2(sum(items)) };
 }
 
-const spentIn = (state, m) => round2((state.purchases || []).reduce(
-  (t, p) => (typeof p.date === 'string' && p.date.slice(0, 7) === m ? t + (Number(p.amount) || 0) : t), 0,
-));
+const spentIn = (state, m) => {
+  const r = periodRange(state, m);
+  return round2((state.purchases || []).reduce((t, p) => (inRange(p, r) ? t + (Number(p.amount) || 0) : t), 0));
+};
 
 /* ---------- month-end leftover ---------- */
 
@@ -340,20 +504,20 @@ const spentIn = (state, m) => round2((state.purchases || []).reduce(
 // { to: 'goal', goal, amount } moved that amount to a savings goal,
 // { to: 'keep' } leaves it where it is. Null means nobody has chosen yet.
 // With "Carry over" on in Settings, ended months nobody chose for carry over on their own.
-export function rolloverChoice(state, m, now = monthKey()) {
+export function rolloverChoice(state, m, now = periodOf(state)) {
   if (monthDiff(m, now) <= 0) return null;
   const own = state.rollovers && state.rollovers[m];
   if (own && ['next', 'goal', 'keep'].includes(own.to)) return own;
   const set = state.settings || {};
   if (set.rollover === 'carry' && (!set.rolloverFrom || monthDiff(set.rolloverFrom, m) >= 0)
-    && getBudget(state.budgets, m).from) {
+    && monthCore(state, m).base.from) {
     return { to: 'next', auto: true };
   }
   return null;
 }
 
 // Money carried into month m from the months before it (negative when they ran over).
-export function carryInto(state, m, now = monthKey()) {
+export function carryInto(state, m, now = periodOf(state)) {
   const chain = [];
   let k = addMonths(m, -1);
   for (let guard = 0; guard < 1200; guard += 1) {
@@ -371,7 +535,7 @@ export function carryInto(state, m, now = monthKey()) {
 }
 
 export function monthSummary(state, m, opts = {}) {
-  const now = opts.now || monthKey();
+  const now = opts.now || periodOf(state);
   const core = monthCore(state, m);
   const carry = carryInto(state, m, now);
   const budget = {
@@ -381,10 +545,16 @@ export function monthSummary(state, m, opts = {}) {
     rewards: core.rewards,
     carry,
     from: core.base.from,
+    pay: core.base.pay || null,
   };
   const { items, total } = core;
-  const skipped = state.expenses.filter((e) => isScheduled(e, m) && isSkipped(e, m));
-  const paidMap = state.paid[m] || {};
+  const skipped = state.expenses.filter((e) => {
+    const bm = billMonth(state, e, m);
+    return isScheduled(e, bm) && isSkipped(e, bm);
+  });
+  // Paid marks for this budget month's bills, by id, each read from the bill's own month.
+  const paidMap = {};
+  for (const e of [...items, ...skipped]) if (isPaidIn(state, e, m)) paidMap[e.id] = true;
   const paid = round2(sum(items.filter((e) => paidMap[e.id])));
   const purchases = purchasesIn(state, m);
   const spent = round2(purchases.reduce((t, p) => t + (Number(p.amount) || 0), 0));
@@ -414,13 +584,13 @@ export function monthSummary(state, m, opts = {}) {
   };
 }
 
-// Money left spread over the days left in month m, counting today.
+// Money left spread over the days left in budget month m, counting today.
 // Past months have no days left; future months use every day.
-export function dailyAllowance(remaining, m, today = new Date()) {
-  const ahead = monthDiff(monthKey(today), m);
+export function dailyAllowance(remaining, m, today = new Date(), state = null) {
+  const ahead = monthDiff(periodOf(state, today), m);
   if (ahead < 0) return null;
-  const dim = daysInMonth(m);
-  const days = ahead === 0 ? dim - today.getDate() + 1 : dim;
+  const r = periodRange(state, m);
+  const days = ahead === 0 ? daysBetween(isoDate(today), r.end) + 1 : r.days;
   if (days <= 0) return null;
   return { days, perDay: remaining > 0 ? Math.floor((remaining / days) * 100) / 100 : 0 };
 }
@@ -429,14 +599,16 @@ export function dailyAllowance(remaining, m, today = new Date()) {
 
 // Money left through month m, day by day. Each payment comes out on its due day;
 // expenses without a due day come out at the start of the month.
-export function monthTimeline(state, m, now = monthKey()) {
+export function monthTimeline(state, m, now = periodOf(state)) {
   const s = monthSummary(state, m, { now });
-  const dim = daysInMonth(m);
+  const r = periodRange(state, m);
+  const dim = r.days;
+  const slot = (iso) => Math.min(Math.max(daysBetween(r.start, iso) + 1, 1), dim);
   const byDay = Array.from({ length: dim + 1 }, () => []);
-  for (const e of s.items) byDay[e.dueDay ? Math.min(e.dueDay, dim) : 0].push(e);
+  for (const e of s.items) byDay[e.dueDay ? slot(dueDate(state, e, m)) : 0].push(e);
   // Purchases come out on the day they were made.
   const buysByDay = Array.from({ length: dim + 1 }, () => []);
-  for (const p of s.purchases) buysByDay[Math.min(Math.max(Number(p.date.slice(8, 10)) || 1, 1), dim)].push(p);
+  for (const p of s.purchases) buysByDay[slot(p.date)].push(p);
   const start = round2(s.budget.amount - sum(byDay[0]));
   let left = start;
   const points = [];
@@ -445,13 +617,13 @@ export function monthTimeline(state, m, now = monthKey()) {
     // Money moved out at month end (carried over or sent to a goal) leaves on the last day.
     const moved = d === dim ? s.moved : 0;
     left = round2(left - sum(byDay[d]) - bought - moved);
-    points.push({ day: d, value: left, items: byDay[d], buys: buysByDay[d], bought: round2(bought), moved, rollover: moved ? s.rollover : null });
+    points.push({ day: d, date: addDays(r.start, d - 1), value: left, items: byDay[d], buys: buysByDay[d], bought: round2(bought), moved, rollover: moved ? s.rollover : null });
   }
-  return { start, undated: byDay[0], points };
+  return { start, undated: byDay[0], points, range: r };
 }
 
 // Money left after expenses for n months starting at `from`.
-export function monthsTimeline(state, from, n, now = monthKey()) {
+export function monthsTimeline(state, from, n, now = periodOf(state)) {
   return Array.from({ length: n }, (_, i) => {
     const m = addMonths(from, i);
     const s = monthSummary(state, m, { now });
@@ -510,7 +682,7 @@ const LEVEL_ORDER = { alert: 0, warn: 1, tip: 2, good: 3 };
 
 // opts.fmt lets the app pass a formatter that hides amounts.
 export function buildRecommendations(state, m, today = new Date(), opts = {}) {
-  const s = monthSummary(state, m, { now: monthKey(today) });
+  const s = monthSummary(state, m, { now: periodOf(state, today) });
   const fmt = opts.fmt || moneyFormatter(state.settings.currency);
   const B = s.budget.amount;
   const T = s.total;
@@ -641,20 +813,22 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
   }
 
   // Due dates.
-  const current = monthKey(today);
+  const current = periodOf(state, today);
   if (m === current) {
-    const day = today.getDate();
-    const dim = daysInMonth(m);
+    const t = isoDate(today);
     // Roth contributions are optional, so they are never flagged as due or overdue.
     const unpaid = s.items.filter((e) => !s.paidMap[e.id] && e.dueDay && !OPTIONAL.includes(e.type));
-    const dueOn = (e) => Math.min(e.dueDay, dim);
-    const overdue = unpaid.filter((e) => dueOn(e) < day);
-    const soon = unpaid.filter((e) => dueOn(e) >= day && dueOn(e) - day <= 7).sort((a, b) => dueOn(a) - dueOn(b));
+    const dueOn = (e) => dueDate(state, e, m);
+    const overdue = unpaid.filter((e) => dueOn(e) < t);
+    const soon = unpaid.filter((e) => dueOn(e) >= t && daysBetween(t, dueOn(e)) <= 7).sort((a, b) => dueOn(a).localeCompare(dueOn(b)));
     if (overdue.length) {
       add('alert', overdue.length === 1 ? `${overdue[0].name} may be overdue` : `${overdue.length} payments may be overdue`, `${names(overdue)} ${overdue.length === 1 ? 'was' : 'were'} due earlier this month. Mark ${overdue.length === 1 ? 'it' : 'them'} paid if you already paid, otherwise pay as soon as you can to avoid late fees.`);
     }
     if (soon.length) {
-      const list = soon.map((e) => `${e.name} on the ${ordinal(dueOn(e))}`).join(', ');
+      const onDay = (e) => (budgetStartDay(state) > 1
+        ? new Date(utcOf(dueOn(e))).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+        : `the ${ordinal(Number(dueOn(e).slice(8)))}`);
+      const list = soon.map((e) => `${e.name} on ${onDay(e)}`).join(', ');
       add('warn', `${fmt(sum(soon))} due in the next 7 days`, `${list}.`);
     }
   } else if (monthDiff(m, current) > 0) {
@@ -708,8 +882,9 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
   // Categories that already have a spending tip, so the trend tip does not repeat them.
   const flagged = new Set(over.map((c) => c.id));
   if (m === current) {
-    const day = today.getDate();
-    const dim = daysInMonth(m);
+    const r = periodRange(state, m);
+    const day = daysBetween(r.start, isoDate(today)) + 1;
+    const dim = r.days;
     if (day >= 5 && day < dim) {
       for (const c of cats.filter((x) => x.limit > 0 && x.spent > 0 && x.spent <= x.limit)) {
         const projected = (c.spent / day) * dim;
