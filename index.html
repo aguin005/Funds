@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=12">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -48,7 +48,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=11"></script>
+  <script type="module" src="app.js?v=12"></script>
 </head>
 <body>
   <div class="boot-error" id="bootError" role="alert" hidden>
@@ -71,6 +71,7 @@
   </header>
 
   <nav class="tabbar" id="tabbar" aria-label="Sections">
+    <span class="lens" aria-hidden="true"></span>
     <button type="button" data-tab="home" aria-label="Home">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Home</span>
     </button>
@@ -193,6 +194,7 @@
     <section class="screen screen-narrow" id="screen-expenses" data-screen="expenses" aria-label="Expenses" hidden>
       <div class="col">
         <div class="view-seg" role="group" aria-label="Show">
+          <span class="lens" aria-hidden="true"></span>
           <button type="button" data-view="bills" aria-pressed="true">Bills</button>
           <button type="button" data-view="spending" aria-pressed="false">Spending</button>
         </div>

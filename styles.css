@@ -21,6 +21,10 @@
 
 html { -webkit-text-size-adjust: 100%; }
 
+/* iPhones zoom in on a double tap, and two quick taps on the keypad count as one.
+   manipulation keeps scrolling and pinch zoom and turns off double-tap zoom. */
+html, body, dialog, button, a, label, input, select, textarea { touch-action: manipulation; }
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -1301,4 +1305,233 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--lime); }
 @media (min-width: 960px) {
   .tab-gap { display: none; }
   #screen-home .chart { height: 220px; }
+}
+
+/* ---------- Liquid Glass ----------
+   Controls that float over the page (tab bar, log button, sheets, toast) are frosted glass:
+   a dark tint, a strong blur of whatever scrolls under them, and a bright rim where light
+   catches the edge. Things that sit on the page get the rim and a faint sheen only, since
+   there is nothing behind them to blur. Placed last so it overrides the flat styles above. */
+
+:root {
+  --glass-tint: rgba(40, 40, 44, 0.55);
+  --glass-tint-thick: rgba(26, 26, 29, 0.76);
+  --glass-blur: blur(20px) saturate(180%);
+  --glass-blur-thick: blur(36px) saturate(170%);
+  --glass-fill: rgba(255, 255, 255, 0.07);
+  --glass-fill-2: rgba(255, 255, 255, 0.11);
+  --glass-lens: rgba(255, 255, 255, 0.13);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.035));
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --glass-rim: linear-gradient(160deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.1) 28%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.06) 78%, rgba(255, 255, 255, 0.24));
+  --glass-drop: 0 10px 30px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --lime-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 58%), var(--lime);
+  --bar-h: 64px;
+  --bar-bottom: max(10px, calc(env(safe-area-inset-bottom) - 8px));
+}
+
+/* The bright rim: a 1px gradient ring laid over the edge. */
+.tabbar::before,
+.fab::before,
+.toast::before,
+.month::before,
+.view-seg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--glass-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Tab bar: a floating capsule with a lens that slides to the open tab. */
+.tabbar {
+  border: 0;
+  background: var(--glass-tint);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-drop);
+}
+.tabbar button,
+.view-seg button { position: relative; z-index: 1; transition: color 0.2s, scale 0.2s; }
+.tabbar button:active,
+.view-seg button:active { scale: 0.94; }
+.tabbar button[aria-current="page"] { background: none; }
+
+.lens {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 99px;
+  background: var(--glass-lens);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.04), 0 2px 10px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.5s cubic-bezier(0.3, 1.3, 0.5, 1),
+    width 0.5s cubic-bezier(0.3, 1.3, 0.5, 1),
+    height 0.3s ease,
+    opacity 0.2s;
+}
+.lens.is-placed { opacity: 1; }
+.lens.no-move { transition: none; }
+
+@media (max-width: 959px) {
+  .tabbar {
+    left: calc(12px + env(safe-area-inset-left));
+    right: calc(12px + env(safe-area-inset-right));
+    bottom: var(--bar-bottom);
+    max-width: 440px;
+    height: var(--bar-h);
+    margin: 0 auto;
+    padding: 5px;
+    align-items: stretch;
+    border-radius: 99px;
+  }
+  .tabbar button { justify-content: center; padding: 4px 2px; border-radius: 99px; }
+
+  /* The log button sits in the gap in the middle of the capsule. */
+  .fab {
+    bottom: calc(var(--bar-bottom) + (var(--bar-h) - 54px) / 2);
+    background: var(--lime-glass);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -3px 8px rgba(0, 0, 0, 0.12), 0 6px 18px rgba(182, 255, 59, 0.28);
+  }
+  .toast { bottom: calc(var(--bar-bottom) + var(--bar-h) + 14px); }
+}
+
+@media (min-width: 960px) {
+  .tabbar {
+    top: 12px;
+    width: max-content;
+    max-width: none;
+    margin: 0 0 18px max(var(--gutter), calc((100% - 1080px) / 2 + var(--gutter)));
+    padding: 5px;
+    gap: 2px;
+    border-radius: 99px;
+  }
+  .fab {
+    background: var(--lime-glass);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -3px 8px rgba(0, 0, 0, 0.12), 0 8px 24px rgba(182, 255, 59, 0.22), 0 6px 24px rgba(0, 0, 0, 0.6);
+  }
+}
+.fab { transition: scale 0.2s, filter 0.2s; }
+.fab:hover { filter: brightness(1.06); }
+.fab:active { scale: 0.92; }
+
+/* Month switcher and the Bills / Spending switch. */
+.month { position: relative; background: var(--glass-fill); }
+.month .icon-btn:hover { background: var(--glass-fill-2); }
+.view-seg { position: relative; background: var(--glass-fill); }
+.view-seg button[aria-pressed="true"] { background: none; color: var(--text); }
+.view-seg button { transition: color 0.2s, scale 0.2s; }
+
+/* Two-way choices in sheets and the chart ranges: a lens marks the choice. */
+.seg { background: var(--glass-fill); box-shadow: var(--glass-edge); }
+.seg input:checked + span {
+  background: var(--glass-lens);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+.ranges button:hover { background: var(--glass-fill); }
+.ranges button[aria-pressed="true"] {
+  background: var(--glass-lens);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Cards on the page. */
+.home-card,
+.leftover-card,
+.stats {
+  background: var(--glass-sheen);
+  box-shadow: var(--glass-edge);
+}
+.stat + .stat { border-left-color: rgba(255, 255, 255, 0.07); }
+.stat:hover { background: rgba(255, 255, 255, 0.04); }
+.date-badge { background: var(--glass-sheen); box-shadow: var(--glass-edge); }
+.date-badge.is-late { background: var(--red-soft); box-shadow: inset 0 0 0 1px rgba(255, 90, 90, 0.18); }
+
+/* Buttons. */
+.btn { background: var(--glass-fill); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.btn:hover { background: var(--glass-fill-2); }
+.btn.primary {
+  background: var(--lime-glass);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 4px 14px rgba(182, 255, 59, 0.16);
+}
+.btn.danger-text { background: none; box-shadow: none; }
+.btn.danger-text:hover { background: var(--red-soft); }
+.home-card-actions .btn:not(.primary),
+.leftover-actions .btn:not(.primary) { background: var(--glass-fill-2); }
+.home-card-actions .btn:not(.primary):hover,
+.leftover-actions .btn:not(.primary):hover { background: rgba(255, 255, 255, 0.16); }
+.round-btn { background: var(--glass-fill); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.round-btn:hover { background: var(--glass-fill-2); }
+.btn, .round-btn, .ranges button, .keypad button { transition: background 0.15s, scale 0.15s; }
+.btn:active, .round-btn:active { scale: 0.97; }
+
+/* Fields and the keypad. */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea { background-color: var(--glass-fill); }
+.keypad button { background: rgba(255, 255, 255, 0.045); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+.keypad button:active { background: rgba(255, 255, 255, 0.16); scale: 0.96; }
+.chips span,
+.cat-chips button { background: var(--glass-fill); }
+.switch-row input::after { box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
+
+/* Sheets: thick glass over a dimmed page. On phones they float a little above the edge. */
+dialog {
+  border-radius: 30px;
+  background: var(--glass-tint-thick);
+  -webkit-backdrop-filter: var(--glass-blur-thick);
+  backdrop-filter: var(--glass-blur-thick);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 24px 70px rgba(0, 0, 0, 0.6);
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+dialog .item-row { background: #141416; }
+@media (max-width: 600px) {
+  dialog {
+    width: calc(100% - 16px);
+    margin: auto 8px 8px;
+    border-radius: 30px;
+  }
+  dialog form,
+  dialog .sheet { padding-bottom: max(20px, calc(env(safe-area-inset-bottom) + 4px)); }
+}
+
+/* Toast: a small glass capsule. */
+.toast {
+  background: rgba(44, 44, 48, 0.68);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--text);
+  box-shadow: var(--glass-drop);
+}
+.toast-action { background: rgba(255, 255, 255, 0.12); color: var(--lime); }
+
+/* Without blur, or when the system asks for less transparency, use solid surfaces. */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .tabbar, .toast { background: #1c1c1f; }
+  dialog { background: #161618; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .tabbar, .toast { background: #1c1c1f; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  dialog { background: #161618; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  .tabbar, .toast, dialog, .month, .view-seg, .seg, .stats, .home-card, .leftover-card {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+  }
+}
+@media (forced-colors: active) {
+  .lens,
+  .tabbar::before, .fab::before, .toast::before, .month::before, .view-seg::before { display: none; }
+  .tabbar, .toast, dialog { border: 1px solid CanvasText; }
+  .tabbar button[aria-current="page"],
+  .view-seg button[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
