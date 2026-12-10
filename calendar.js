@@ -3,7 +3,7 @@
 
 import {
   TYPES, addMonths, monthDiff, daysInMonth, ordinal, isSkipped, bnplEndMonth, isYearly, nextRenewal,
-} from './logic.js?v=11';
+} from './logic.js?v=12';
 
 // Alarm offsets for all-day events, measured from midnight at the start of the due date.
 export const REMINDERS = {
