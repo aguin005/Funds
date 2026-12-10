@@ -5,15 +5,15 @@ import {
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
   periodOf, periodRange, billMonth, dueDate, budgetStartDay, addDays, daysBetween, paydaysToEnter,
-} from './logic.js?v=11';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=11';
-import { renderChart } from './chart.js?v=11';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=11';
-import { suggestNames, guessType } from './suggest.js?v=11';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=11';
-import { encodeQR, byteCapacity } from './qr.js?v=11';
-import { createKeypad, padDisplay } from './keypad.js?v=11';
-import { enableSwipe } from './swipe.js?v=11';
+} from './logic.js?v=12';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=12';
+import { renderChart } from './chart.js?v=12';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=12';
+import { suggestNames, guessType } from './suggest.js?v=12';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=12';
+import { encodeQR, byteCapacity } from './qr.js?v=12';
+import { createKeypad, padDisplay } from './keypad.js?v=12';
+import { enableSwipe } from './swipe.js?v=12';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -281,6 +281,7 @@ function showTab(name, { push = true, sub = null } = {}) {
   });
   syncExpView();
   syncFab();
+  placeLens($('#tabbar'));
   if (push) {
     const hash = name === 'home' ? '' : name === 'expenses' && expView === 'spending' ? '#spending' : `#${name}`;
     if (location.hash !== hash && !(hash === '' && !location.hash)) history.pushState(null, '', hash || location.pathname + location.search);
@@ -292,7 +293,30 @@ function syncExpView() {
   $('#billsView').hidden = expView !== 'bills';
   $('#spendView').hidden = expView !== 'spending';
   document.querySelectorAll('.view-seg [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === expView)));
+  placeLens($('.view-seg'));
 }
+
+// The glass lens slides under the open tab, or the chosen view. It appears in place the
+// first time and whenever the layout changes, and glides on taps.
+function placeLens(bar, animate = true) {
+  const lens = bar && bar.querySelector('.lens');
+  const on = bar && bar.querySelector('[aria-current="page"], [aria-pressed="true"]');
+  if (!lens || !on || !on.offsetWidth) return;
+  const still = !animate || !lens.classList.contains('is-placed');
+  if (still) lens.classList.add('no-move');
+  lens.style.width = `${on.offsetWidth}px`;
+  lens.style.height = `${on.offsetHeight}px`;
+  lens.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+  lens.classList.add('is-placed');
+  if (still) {
+    void lens.offsetWidth;
+    lens.classList.remove('no-move');
+  }
+}
+window.addEventListener('resize', () => {
+  placeLens($('#tabbar'), false);
+  placeLens($('.view-seg'), false);
+});
 
 function syncFab() {
   const fab = $('#addFab');
@@ -652,7 +676,8 @@ function metaFor(e, skipped = false, late = false) {
   }
 
   if (late) bits.push(`<span class="flag">Was due ${day}</span>`);
-  else if (day) bits.push(`<span>${OPTIONAL.includes(e.type) ? 'On the' : 'Due'} ${day}</span>`);
+  // "On the 1st" for a day of the month, "On Jan 1" for a date.
+  else if (day) bits.push(`<span>${OPTIONAL.includes(e.type) ? (budgetStartDay(state) > 1 ? 'On' : 'On the') : 'Due'} ${day}</span>`);
 
   if (e.type === 'bnpl') {
     const left = bnplRemaining(e, bm);
