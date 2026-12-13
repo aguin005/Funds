@@ -32,7 +32,7 @@ No account, no ads and no bank login. Everything you enter stays on your phone.
 ## Features
 
 ### See what's left at a glance
-One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day until payday, like "$34 a day for 29 days". The chart steps down on each due date and purchase, solid for the days behind you and dashed for the days ahead, so you can drag across it to see where you will be on any day. Below it, three tiles show your budget, what you have spent and what is still due, and **Up next** lists the next three bills with their dates. Switch to 3M, 6M or 1Y to look ahead.
+One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day until payday, like "$34 a day for 29 days". The chart steps down on each due date and purchase, solid for the days behind you and dashed for the days ahead, so you can drag across it to see where you will be on any day. Below it, three tiles show your budget, what you have spent and what is still due, and **Up next** lists the next three bills with their dates, saying "Due tomorrow" or "Due in 3 days" when one is less than a week away. Switch to 3M, 6M or 1Y to look ahead.
 
 ### A budget that runs from payday to payday
 Tell Funds when you get paid: weekly, every 2 weeks, twice a month or monthly. If you are paid monthly or twice a month, each budget month starts on payday instead of the 1st. Paid on the 5th? December's budget runs from Dec 5 up to your January payday, and a bill due on the 3rd comes out of the paycheck before it, since that is the money that pays it.
@@ -50,7 +50,7 @@ Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills,
 Swipe a bill right to mark it paid. Card and loan balances drop by your payment, with a month of interest counted. Savings balances grow with each transfer and their APY. Swipe left to edit or remove. Marking paid and removing each come with a one-tap Undo.
 
 ### Log a purchase in two taps
-A big keypad and category chips make logging lunch or gas fast. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over.
+A big keypad and category chips make logging lunch or gas fast. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over. A category past its limit says by how much, like "$30.00 over".
 
 ### Roll leftover money forward
 When a month ends, Funds asks what to do with what is left: carry it into the new month, add it to a savings goal, or leave it where it is. Went over budget? Carry the difference forward so the new month covers it. Turn on **Carry over** in Settings and it happens on its own every month.
@@ -168,7 +168,7 @@ Then open http://localhost:8000.
 | File | Purpose |
 | --- | --- |
 | `index.html` | Page layout, tabs and sheets |
-| `styles.css` | Black and lime theme, responsive layout |
+| `styles.css` | Black and lime theme, responsive layout. Colors, font sizes, corner radii and shadows are named tokens at the top of the file |
 | `app.js` | UI, localStorage, import and export |
 | `logic.js` | Month math, payday-to-payday budget months, spending, spending trends, leftover carry over, daily allowance, payoff math and the recommendation rules |
 | `plan.js` | Debt-free plan, net worth, paychecks, goals and balance updates |
@@ -178,6 +178,7 @@ Then open http://localhost:8000.
 | `swipe.js` | Swipe actions on list rows |
 | `suggest.js` | Common bill names and their types |
 | `qr.js` | QR code generator (written for this app, no outside code) |
+| `og.png` | The 1200 × 630 preview image shown when a Funds link is shared |
 | `transfer.js` | Packs data for QR codes and puts it back together |
 | `sw.js` | Offline caching |
 | `manifest.webmanifest`, `icons/` | Home screen install |
@@ -189,10 +190,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=12` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 12 to 13:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=13` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 13 to 14:
 
 ```bash
-sed -i 's/?v=12/?v=13/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v12/funds-v13/; s/const V = '12'/const V = '13'/" sw.js
+sed -i 's/?v=13/?v=14/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v13/funds-v14/; s/const V = '13'/const V = '14'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

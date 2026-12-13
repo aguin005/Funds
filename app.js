@@ -5,15 +5,15 @@ import {
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
   periodOf, periodRange, billMonth, dueDate, budgetStartDay, addDays, daysBetween, paydaysToEnter,
-} from './logic.js?v=12';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=12';
-import { renderChart } from './chart.js?v=12';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=12';
-import { suggestNames, guessType } from './suggest.js?v=12';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=12';
-import { encodeQR, byteCapacity } from './qr.js?v=12';
-import { createKeypad, padDisplay } from './keypad.js?v=12';
-import { enableSwipe } from './swipe.js?v=12';
+} from './logic.js?v=13';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=13';
+import { renderChart } from './chart.js?v=13';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=13';
+import { suggestNames, guessType } from './suggest.js?v=13';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=13';
+import { encodeQR, byteCapacity } from './qr.js?v=13';
+import { createKeypad, padDisplay } from './keypad.js?v=13';
+import { enableSwipe } from './swipe.js?v=13';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -453,7 +453,7 @@ function renderPaydayCard() {
     : `It becomes ${monthName(view)}'s budget.`;
   const same = $('#paydaySame');
   same.hidden = !c.estimate;
-  same.textContent = `Same, ${fmt(c.amount)}`;
+  same.textContent = `Same, ${Number.isInteger(c.amount) ? fmtWhole(c.amount) : fmt(c.amount)}`;
   card.dataset.date = c.date;
   card.dataset.amount = String(c.amount);
 }
@@ -462,6 +462,16 @@ function renderPaydayCard() {
 function renderPayAsk() {
   $('#payAskCard').hidden = !!state.paySchedule || !!state.settings.payAsked || view !== nowMonth()
     || !(state.expenses.length || Object.keys(state.budgets).length);
+}
+
+// How soon a date is, in words, when it is within a week: "Due today", "Due in 3 days".
+// Savings and other optional transfers read "Today", "In 3 days". Further out, or past, it is ''.
+function soonText(due, today, optional = false) {
+  if (!due) return '';
+  const n = daysBetween(today, due);
+  if (n < 0 || n > 7) return '';
+  const when = n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
+  return optional ? when[0].toUpperCase() + when.slice(1) : `Due ${when}`;
 }
 
 // The next few unpaid bills in the month being viewed, by due date.
@@ -481,12 +491,14 @@ function renderUpNext(s) {
     const [y, mo, d] = (due || `${billMonth(state, e, view)}-01`).split('-').map(Number);
     const mon = new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'short' }).toUpperCase();
     const late = !!due && due < today && view === nowMonth() && !OPTIONAL.includes(e.type);
-    const kind = e.type === 'bnpl' ? `Pay later, ${bnplRemaining(e, billMonth(state, e, view))} left` : TYPES[e.type].label;
+    const soon = late ? '' : soonText(due, today, OPTIONAL.includes(e.type));
+    const kind = soon
+      || (e.type === 'bnpl' ? `Pay later, ${bnplRemaining(e, billMonth(state, e, view))} left` : TYPES[e.type].label);
     return `
       <li>
         <button class="next-row" type="button" data-next="${esc(e.id)}" aria-label="${esc(`${e.name}, ${fmt(e.payment)}, ${due ? `due ${shortDate(due)}` : 'no due day'}${late ? ', late' : ''}`)}">
           <span class="date-badge${late ? ' is-late' : ''}" aria-hidden="true"><span>${esc(mon)}</span><strong>${due ? d : '–'}</strong></span>
-          <span class="row-text"><span class="row-title">${esc(e.name)}</span><span class="row-sub${late ? ' flag' : ''}">${late ? 'Late' : esc(kind)}</span></span>
+          <span class="row-text"><span class="row-title">${esc(e.name)}</span><span class="row-sub${late ? ' flag' : soon ? ' soon' : ''}">${late ? 'Late' : esc(kind)}</span></span>
           <span class="row-value">${esc(fmt(e.payment))}</span>
         </button>
       </li>`;
@@ -617,7 +629,7 @@ function render() {
   const planned = state.categories.reduce((t, c) => t + (c.limit > 0 ? c.limit : 0), 0);
   $('#spentValue').textContent = statMoney(s.spent);
   $('#spentSub').textContent = planned > 0
-    ? `of ${statMoney(planned)}`
+    ? `of ${Number.isInteger(planned) ? fmtWhole(planned) : statMoney(planned)}`
     : s.purchases.length ? `${s.purchases.length} purchase${s.purchases.length === 1 ? '' : 's'}` : 'Nothing logged';
   $('#dueValue').textContent = statMoney(s.due);
   const unpaid = s.items.filter((e) => !s.paidMap[e.id]).length;
@@ -1024,11 +1036,14 @@ function renderSpending(s) {
     const over = c.limit > 0 && c.spent > c.limit;
     const width = c.limit > 0 ? Math.min(100, (c.spent / c.limit) * 100) : (c.spent / maxSpent) * 100;
     const amount = c.limit > 0 ? `${fmt(c.spent)} of ${fmt(c.limit)}` : fmt(c.spent);
+    // Over its limit, the words say by how much; the usual "x of y" moves under the bar.
+    const shown = over ? `${fmt(round2(c.spent - c.limit))} over` : amount;
     return `
       <li>
-        <button class="cat-row" type="button" data-cat="${esc(c.id)}" aria-label="${esc(c.name)}: ${esc(amount)}. Edit category">
-          <span class="brk-top"><span class="brk-name">${esc(c.name)}</span><span class="brk-right"><span class="brk-amt cat-amt ${over ? 'over' : ''}">${esc(amount)}</span>${ICONS.chev}</span></span>
-          <span class="brk-bar"><span class="${over ? 'over' : ''}" style="width:${width}%"></span></span>
+        <button class="cat-row" type="button" data-cat="${esc(c.id)}" aria-label="${esc(c.name)}: ${esc(over ? `${shown}, ${amount}` : amount)}. Edit category">
+          <span class="brk-top"><span class="brk-name">${esc(c.name)}</span><span class="brk-right"><span class="brk-amt cat-amt ${over ? 'over' : ''}">${esc(shown)}</span>${ICONS.chev}</span></span>
+          <span class="brk-bar"><span class="${over ? 'over' : ''}" style="width:${width}%"></span></span>${over ? `
+          <span class="cat-note">${esc(amount)}</span>` : ''}
         </button>
       </li>`;
   }).join('');
