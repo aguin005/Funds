@@ -53,7 +53,9 @@ export function renderChart(container, series, handlers, opts = {}) {
   // Zero line, a solid hairline.
   const zy = y(0);
   svg.append(el('line', { x1: 0, x2: w, y1: zy, y2: zy, class: 'chart-zero' }));
-  const zeroLabel = el('text', { x: 0, y: zy - 6, class: 'chart-axis' });
+  // The label starts where the page's text does: a chart that bleeds past the gutter moves it back in.
+  const bleed = Math.max(0, -parseFloat(getComputedStyle(container).marginLeft) || 0);
+  const zeroLabel = el('text', { x: bleed, y: zy - 6, class: 'chart-axis' });
   zeroLabel.textContent = series.zeroLabel || '0';
   svg.append(zeroLabel);
 
