@@ -32,7 +32,9 @@ const count = (n, one, many = one + "s") => n + " " + (+n === 1 ? one : many);
 const midnights = (now, n = 3) => Array.from({ length: n }, (_, i) => { const d = new Date(now); return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + i + 1).getTime() + 1000, state: {} }; });
 
 const P = (light, dark) => ({ light, dark }), LEFT = { maxWidth: "infinity", frameAlign: "leading" };
-const S = system({ ground: P("#99EBAA", "#042F12"), well: P("#7CDD93", "#0D401E"), ink: P("#04270F", "#E7F7E9"), gray: P("#04270FBF", "#E7F7E9B8"), accent: P("#005725", "#86DF9A"), muted: P("#04270FB8", "#E7F7E99E") });
+// The colors of Funds, which is dark only: black ground, white ink, gray labels, lime for what moves, red when over budget.
+const FUNDS = { bg: "#000000", surface: "#1A1A1A", tile: "#2F2F2F", text: "#FFFFFF", muted: "#8C8C8C", lime: "#B6FF3B", red: "#FF5A5A" };
+const S = system({ ground: P(FUNDS.bg, FUNDS.bg), well: P(FUNDS.surface, FUNDS.surface), ink: P(FUNDS.text, FUNDS.text), gray: P(FUNDS.muted, FUNDS.muted), accent: P(FUNDS.lime, FUNDS.lime), muted: P(FUNDS.muted, FUNDS.muted) });
 const { t, second, box } = S;
 const quietText = (s, font = 13, o = {}) => t(s, font, "regular", { color: S.muted, ...o });
 
@@ -64,7 +66,7 @@ function budget(ctx, per) {
 const labelOf = (b, ctx, long) => !b.ok ? (long ? "Left until payday" : "Left to spend") : b.over ? "Over budget" : b.fresh ? (long ? "Left until payday" : "Left to spend") : "Left on " + sayDay(b.at, ctx.locale, { month: "short", day: "numeric" });
 const heroOf = (b, ctx, font, long) => VStack({ align: "leading", spacing: 2, ...LEFT },
   t(labelOf(b, ctx, long), 15, "regular", { color: S.gray, minScale: 0.8 }),
-  t(b.ok ? bigMoney(b.left, ctx.locale) : "–", font, "bold", { contentTransition: "numericText", accentable: true, privacy: true, minScale: font < 34 ? 0.8 : 1 }));
+  t(b.ok ? bigMoney(b.left, ctx.locale) : "–", font, "bold", { contentTransition: "numericText", accentable: true, privacy: true, minScale: font < 34 ? 0.8 : 1, color: b.over ? FUNDS.red : S.ink }));
 // "$17.92 a day" and "for 23 days", as Funds words it; on the last day, all of it is for today.
 const dayLines = (b, per, ctx) => !b.ok ? ["Not sent yet", "from Funds"] : b.over ? ["Payday in", count(per.n, "day")] : per.n === 1 ? [money(b.left, ctx.locale), "for today"] : [money(b.perDay, ctx.locale) + " a day", "for " + count(per.n, "day")];
 const dayColumn = (b, per, ctx) => { const [a, c] = dayLines(b, per, ctx); return VStack({ align: "trailing", spacing: 2 }, t(a, 15, "semibold", { privacy: b.ok && !b.over, fixedSize: true }), second(c, 15, { fixedSize: true })); };
@@ -83,7 +85,7 @@ function calendar(ctx, per, cell, gap) {
   const one = d => {
     if (d === null) return Rectangle({ fill: "clear", ...size });
     const n = String(partsOf(d).n);
-    if (d === per.next) return t(n, 15, "bold", { ...size, textAlign: "center", background: S.well, cornerRadius: cell / 3 });
+    if (d === per.next) return t(n, 15, "bold", { ...size, textAlign: "center", color: S.accent, background: FUNDS.tile, cornerRadius: cell / 3 });
     if (d === per.today) return ZStack(size, Circle({ stroke: S.accent, lineWidth: 2 }), t(n, 15, "bold", { color: S.accent }));
     if (d < per.today) return t(n, 15, "semibold", { ...size, textAlign: "center", color: S.ground, background: S.accent, clip: "circle" });
     return t(n, 15, "regular", { ...size, textAlign: "center" });
