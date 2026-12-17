@@ -24,7 +24,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="styles.css?v=14">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -58,7 +58,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=13"></script>
+  <script type="module" src="app.js?v=14"></script>
 </head>
 <body>
   <div class="boot-error" id="bootError" role="alert" hidden>
@@ -364,6 +364,10 @@
             <button class="stat-row" id="paySetting" type="button">
               <span class="row-text"><span class="row-title">Pay schedule</span><span class="row-sub" id="paySettingSub"></span></span>
               <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+            </button>
+            <button class="stat-row" id="copyWidget" type="button">
+              <span class="row-text"><span class="row-title">Copy for widget</span><span class="row-sub">Copies what is left until payday. Paste it to Claude to update your iPhone widget.</span></span>
+              <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>
             </button>
           </div>
 
