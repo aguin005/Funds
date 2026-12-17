@@ -4,7 +4,7 @@
 import {
   HAS_BALANCE, addMonths, monthDiff, monthlyInterest, monthSummary, bnplRemaining, isActive,
   paydays, paydayDates, payBudget, dueDate,
-} from './logic.js?v=13';
+} from './logic.js?v=14';
 
 export { paydays };
 

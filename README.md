@@ -79,6 +79,9 @@ Earn 3% back on a card? Funds adds it to your budget. Got a bonus or a surprise 
 ### Reminders on your calendar
 Export due dates to your phone's calendar as repeating events with reminders, including yearly renewals.
 
+### Your budget on your iPhone Home Screen
+A Claude widget for iPhone and iPad shows what's left until payday, how much you can spend a day and the days of the pay period, in the Funds colors. In **Settings**, tap **Copy for widget** and paste the text to Claude, and Claude updates the widget with your new number. The copy always has the real amount, even with amounts hidden.
+
 ### Private by design
 Tap the big number to hide every amount when you are in public. Move your data to a new phone with a QR code: the data travels inside the code and is never uploaded.
 
@@ -127,6 +130,7 @@ In Chrome or Edge, click the install icon at the right end of the address bar, o
 
 - Your data stays on each device and does not sync by itself. Use the QR code or a backup file (**Settings**, **Export**) to move it.
 - Clearing your browser's website data erases it, so export a backup now and then.
+- **Copy for widget** only puts your amount left, the time and the pay period dates on your clipboard. Nothing leaves your device unless you paste it somewhere yourself.
 
 ## Information
 
@@ -183,7 +187,7 @@ Then open http://localhost:8000.
 | `sw.js` | Offline caching |
 | `manifest.webmanifest`, `icons/` | Home screen install |
 | `docs/` | The icon and screenshots in this README (not used by the app) |
-| `budget-widget/` | The Claude iPhone and iPad widget that shows your budget left until payday, with the amount a day and the pay period: `widget.js`, `widget.json` and its preview pictures (not used by the app). Claude publishes the number you send it from Funds; that file is not in the repo |
+| `budget-widget/` | The Claude iPhone and iPad widget that shows your budget left until payday, with the amount a day and the pay period: `widget.js` and `widget.json` (not used by the app). Claude publishes the number you send it from Funds; that file and the preview pictures, which show it, are not in the repo |
 
 ### Yearly IRA limit
 
@@ -191,10 +195,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=13` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 13 to 14:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=14` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 14 to 15:
 
 ```bash
-sed -i 's/?v=13/?v=14/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v13/funds-v14/; s/const V = '13'/const V = '14'/" sw.js
+sed -i 's/?v=14/?v=15/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v14/funds-v15/; s/const V = '14'/const V = '15'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

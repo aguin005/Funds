@@ -5,3 +5,5 @@ budget-widget/index.html
 budget-widget/preview.json
 # The budget number that Claude publishes to the widget. It stays out of the repo.
 budget-widget/data.json
+# The checker's preview pictures show that same number, so they stay out too.
+budget-widget/*.svg

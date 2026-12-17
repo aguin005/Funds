@@ -5,15 +5,15 @@ import {
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
   periodOf, periodRange, billMonth, dueDate, budgetStartDay, addDays, daysBetween, paydaysToEnter,
-} from './logic.js?v=13';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=13';
-import { renderChart } from './chart.js?v=13';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=13';
-import { suggestNames, guessType } from './suggest.js?v=13';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=13';
-import { encodeQR, byteCapacity } from './qr.js?v=13';
-import { createKeypad, padDisplay } from './keypad.js?v=13';
-import { enableSwipe } from './swipe.js?v=13';
+} from './logic.js?v=14';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=14';
+import { renderChart } from './chart.js?v=14';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=14';
+import { suggestNames, guessType } from './suggest.js?v=14';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=14';
+import { encodeQR, byteCapacity } from './qr.js?v=14';
+import { createKeypad, padDisplay } from './keypad.js?v=14';
+import { enableSwipe } from './swipe.js?v=14';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -2340,6 +2340,37 @@ $('#payEdit').addEventListener('click', openPay);
 $('#paySetting').addEventListener('click', openPay);
 $('#payBody').addEventListener('click', (ev) => { if (ev.target.closest('[data-open-pay]')) openPay(); });
 
+/* ---------- copy for the iPhone widget ---------- */
+
+// What Claude needs to update the "Left Until Payday" widget: the real amount left in this
+// budget month (even with amounts hidden), when it was taken, and the dates it has to last.
+function widgetText() {
+  const m = nowMonth();
+  const s = monthSummary(state, m);
+  const r = periodRange(state, m);
+  const payday = addDays(r.end, 1);
+  const [y, mo, d] = payday.split('-').map(Number);
+  const paydayLong = new Date(y, mo - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const onPayday = budgetStartDay(state) > 1;
+  return [
+    'Funds widget update',
+    `${onPayday ? 'Left until payday' : 'Left to spend'}: ${realFmt(s.remaining)}`,
+    `As of: ${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}`,
+    onPayday
+      ? `Pay period: ${shortDate(r.start)} to ${shortDate(r.end)}, payday ${paydayLong}`
+      : `Budget month: ${shortDate(r.start)} to ${shortDate(r.end)}`,
+  ].join('\n');
+}
+
+$('#copyWidget').addEventListener('click', async () => {
+  if (!(monthSummary(state, nowMonth()).budget.amount > 0)) {
+    toast('Set a budget for this month first');
+    return;
+  }
+  const ok = await copyToClipboard(widgetText());
+  toast(ok ? 'Copied. Paste it to Claude to update your widget.' : 'Could not copy. Try again.');
+});
+
 /* ---------- savings goals ---------- */
 
 const goalDialog = $('#goalDialog');
@@ -2741,7 +2772,8 @@ async function copyToClipboard(text) {
     area.setAttribute('readonly', '');
     area.style.position = 'fixed';
     area.style.opacity = '0';
-    sendDialog.appendChild(area);
+    // A textarea inside a closed dialog cannot be selected, so use the page then.
+    (sendDialog.open ? sendDialog : document.body).appendChild(area);
     area.select();
     let ok = false;
     try { ok = document.execCommand('copy'); } catch { ok = false; }
@@ -2921,11 +2953,18 @@ $('#ranges').addEventListener('click', (ev) => {
 });
 
 // Redraw a chart when its width changes (rotation, resizing, or its tab becoming visible).
+// A chart on a hidden tab measures 0 wide, and anything drawn then (say, after adding an
+// expense on another tab) comes out at the smallest size. So while it is hidden, forget the
+// width, and it is drawn again at its real size when its tab shows.
 function watchWidth(el, redraw) {
   let width = 0;
   new ResizeObserver(() => {
     const w = el.clientWidth;
-    if (w && w !== width) {
+    if (!w) {
+      width = 0;
+      return;
+    }
+    if (w !== width) {
       width = w;
       safely('chart', redraw);
     }
