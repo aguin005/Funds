@@ -183,7 +183,7 @@ Then open http://localhost:8000.
 | `sw.js` | Offline caching |
 | `manifest.webmanifest`, `icons/` | Home screen install |
 | `docs/` | The icon and screenshots in this README (not used by the app) |
-| `budget-widget/` | The Claude iPhone and iPad widget that shows your budget left until payday, with the amount a day and the pay period: `widget.js`, `widget.json` and its preview pictures (not used by the app). Claude publishes the number you send it from Funds; that file is not in the repo |
+| `budget-widget/` | The Claude iPhone and iPad widget that shows your budget left until payday, with the amount a day and the pay period: `widget.js` and `widget.json` (not used by the app). Claude publishes the number you send it from Funds; that file and the preview pictures, which show it, are not in the repo |
 
 ### Yearly IRA limit
 
