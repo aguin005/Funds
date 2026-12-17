@@ -1,0 +1,59 @@
+{
+  "level": 3,
+  "use": "personal",
+  "core": "days until the next payday (the 9th, or the Friday before when the 9th is a weekend), that payday's date, how far the current pay period has run",
+  "asked": "",
+  "theme": false,
+  "build": "trip",
+  "things": ["wall calendar strip of days", "date badge tile", "pay stub", "paycheck envelope", "fuel gauge", "tear-off day calendar"],
+  "ideas": [
+    {
+      "name": "Period day strip",
+      "body": "a strip of small dots, one per day of the pay period, lime for days gone, faint for days ahead, today ringed; black ground like the Funds app",
+      "holds": "big number is days left, dots are the whole period, the ring is today, caption names the payday date",
+      "detail": "no amounts, no bills, no texture",
+      "own": false,
+      "ground": "#000000, #1A1A1A, #B6FF3B, #8C8C8C, dark twin #000000",
+      "type": "default",
+      "rows": "large lists the next paydays as rows: date badge, weekday, days away",
+      "fit": 5,
+      "calm": false
+    },
+    {
+      "name": "Payday date badge",
+      "body": "a large rounded date tile in lime with the month over the day number, as in Funds' Up next rows, beside the count",
+      "holds": "the tile is the payday date, the number beside it is days left, a thin bar under them is the period",
+      "detail": "no dots, no history",
+      "own": false,
+      "ground": "#0E0E0E, #242424, #B6FF3B, #050505, dark twin #0E0E0E",
+      "type": "rounded",
+      "rows": "date tile, weekday and days away",
+      "fit": 4,
+      "calm": false
+    },
+    {
+      "name": "Emptying gauge",
+      "body": "an open arc that drains from lime to gray as the period runs out, the count in its middle",
+      "holds": "arc length is the share of the period left, center number is days left, label under it is the payday date",
+      "detail": "no list in small or medium",
+      "own": false,
+      "ground": "#101010, #2A2A2A, #B6FF3B, #FFFFFF, dark twin #101010",
+      "type": "default",
+      "rows": "payday date and weekday per row",
+      "fit": 3,
+      "calm": false
+    },
+    {
+      "name": "Plain card",
+      "body": "white card in light mode, near black in dark, ink number, gray caption, one green progress line",
+      "holds": "number is days left, caption is the payday date, the line is the period",
+      "detail": "no shapes besides the line",
+      "own": false,
+      "ground": "#FFFFFF, #F2F2F2, #1E7B34, #111111, dark twin #121212",
+      "type": "default",
+      "rows": "date and days away in two columns",
+      "fit": 4,
+      "calm": true
+    }
+  ]
+}
