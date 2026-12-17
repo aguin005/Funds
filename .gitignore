@@ -1,6 +1,7 @@
 # Files the widget checker writes while it works. They are rebuilt on each run.
-payday-widget/.rounds.json
-payday-widget/kept/
-payday-widget/start.js
-payday-widget/index.html
-payday-widget/preview.json
+budget-widget/.rounds.json
+budget-widget/kept/
+budget-widget/index.html
+budget-widget/preview.json
+# The budget number that Claude publishes to the widget. It stays out of the repo.
+budget-widget/data.json
