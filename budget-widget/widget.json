@@ -1,1 +1,32 @@
-{"skill": "a2283bac.1c0c7968", "harness": "1.1", "name": "Left Until Payday", "prompt": "A Home Screen widget for my Funds budget app, which runs payday to payday. I get paid once a month, on the Friday before when payday falls on a weekend; the amount varies. Not the payday countdown: show my budget left until payday. Claude updates it with the number I send from Funds.", "look": {"level": 3, "style": "Period day strip", "idea": "How much is left to spend until payday", "hero": "The budget left until payday", "archetype": "dots", "palette": "light green ground, deep green ink and accent; deep green ground in dark mode", "type": "rounded, hero bold"}, "hosts": [], "location": false, "settings": [], "connector": null, "feed": true, "updates": [{"kind": "clock", "origin": "inferred", "every": 1440}, {"kind": "chat", "origin": "asked", "words": "Claude updates it"}]}
+{
+ "skill": "a2283bac.ef5e3cd8",
+ "harness": "1.1",
+ "name": "Left Until Payday",
+ "prompt": "A Home Screen widget for my Funds budget app, which runs payday to payday. I get paid once a month, on the Friday before when payday falls on a weekend; the amount varies. Not the payday countdown: show my budget left until payday. Claude updates it with the number I send from Funds.",
+ "look": {
+  "level": 3,
+  "style": "Period day strip",
+  "idea": "How much is left to spend until payday",
+  "hero": "The budget left until payday",
+  "archetype": "dots",
+  "palette": "the Funds colors: black ground, white ink, gray labels, lime accent, red when over budget",
+  "type": "rounded, hero bold"
+ },
+ "hosts": [],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "feed": true,
+ "updates": [
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 1440
+  },
+  {
+   "kind": "chat",
+   "origin": "asked",
+   "words": "Claude updates it"
+  }
+ ]
+}
