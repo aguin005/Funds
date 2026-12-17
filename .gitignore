@@ -1,0 +1,7 @@
+# Files the widget checker writes while it works. They are rebuilt on each run.
+budget-widget/.rounds.json
+budget-widget/kept/
+budget-widget/index.html
+budget-widget/preview.json
+# The budget number that Claude publishes to the widget. It stays out of the repo.
+budget-widget/data.json
