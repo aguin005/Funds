@@ -183,6 +183,7 @@ Then open http://localhost:8000.
 | `sw.js` | Offline caching |
 | `manifest.webmanifest`, `icons/` | Home screen install |
 | `docs/` | The icon and screenshots in this README (not used by the app) |
+| `payday-widget/` | The Claude iPhone and iPad widget that counts down to payday: `widget.js`, `widget.json` and its preview pictures (not used by the app) |
 
 ### Yearly IRA limit
 

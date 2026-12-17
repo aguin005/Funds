@@ -1,0 +1,6 @@
+# Files the widget checker writes while it works. They are rebuilt on each run.
+payday-widget/.rounds.json
+payday-widget/kept/
+payday-widget/start.js
+payday-widget/index.html
+payday-widget/preview.json
