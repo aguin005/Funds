@@ -1316,6 +1316,9 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--lime); }
 
 .hours-home[hidden] { display: none; }
 .hours-home .section-head { margin-bottom: 0; }
+.title-link { display: inline-flex; align-items: center; gap: 4px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; }
+.title-link svg { width: 16px; height: 16px; color: var(--muted); }
+@media (hover: hover) { .title-link:hover { color: var(--lime); } }
 .row-end { flex: none; display: grid; justify-items: end; text-align: right; }
 .row-end .row-sub { font-size: var(--fs-xs); }
 .card-nav { display: flex; align-items: center; gap: 8px; }
@@ -1327,25 +1330,36 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--lime); }
 .card-big { font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .card-sub { font-size: var(--fs-sm); color: var(--text-2); }
 .card-tax { font-size: var(--fs-xs); color: var(--muted); }
-.hours-list { display: grid; max-height: 40svh; overflow-y: auto; }
-.hours-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 0;
+.screen-head { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; margin: -6px -8px -4px; }
+.screen-head h2 { text-align: center; font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.01em; }
+.hours-cal { display: grid; gap: 6px; }
+.cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cal-week span { text-align: center; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.04em; color: var(--muted); }
+.cal-day {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 4px 0;
   border: 0;
-  border-bottom: 1px solid var(--line);
-  background: none;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
   color: var(--text);
-  text-align: left;
   font-variant-numeric: tabular-nums;
 }
-.hours-row:hover .row-title { color: var(--lime); }
-.hours-row .row-title { flex: 1; min-width: 0; font-weight: 500; }
-.hours-h { color: var(--text-2); }
-.hours-row .row-value { min-width: 84px; text-align: right; }
+.cal-num { font-size: var(--fs-md); font-weight: 600; line-height: 1.1; white-space: nowrap; }
+.cal-num.long { font-size: var(--fs-2xs); letter-spacing: 0.02em; }
+.cal-h { min-height: 15px; font-size: var(--fs-xs); font-weight: 700; line-height: 1.15; color: var(--lime); }
+.cal-day.has-hours { background: var(--lime-soft); }
+.cal-day.is-today { box-shadow: inset 0 0 0 2px var(--lime); }
+.cal-day.is-future,
+.cal-day.is-out { background: none; color: var(--faint); }
+@media (hover: hover) {
+  .cal-day:not(:disabled):not(.is-out):hover .cal-num { color: var(--lime); }
+}
+.cal-note { margin-top: 4px; text-align: center; font-size: var(--fs-xs); color: var(--muted); }
 .setup-pay { justify-self: start; margin-top: 0; }
 .check-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .check-box[hidden] { display: none; }
@@ -1628,4 +1642,21 @@ dialog .item-row { background: var(--glass-row); }
   .tabbar, .toast, dialog { border: 1px solid CanvasText; }
   .tabbar button[aria-current="page"],
   .view-seg button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
+
+/* Hours and pay opens as a full screen on phones. */
+@media (max-width: 600px) {
+  dialog.screen-dialog {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  dialog.screen-dialog .sheet { min-height: 100%; align-content: start; padding-top: calc(16px + env(safe-area-inset-top)); }
 }

@@ -24,7 +24,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=16">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -58,7 +58,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=15"></script>
+  <script type="module" src="app.js?v=16"></script>
 </head>
 <body>
   <div class="boot-error" id="bootError" role="alert" hidden>
@@ -186,7 +186,7 @@
 
         <section class="up-next hours-home" id="hoursHome" aria-labelledby="hoursHomeTitle" hidden>
           <div class="section-head">
-            <h2 class="section-title small-title" id="hoursHomeTitle">Hours and pay</h2>
+            <h2 class="section-title small-title" id="hoursHomeTitle"><button class="title-link" id="hoursOpen" type="button">Hours and pay<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></h2>
             <button class="btn small" id="hoursLog" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Log hours</button>
           </div>
           <ul class="next-list" id="hoursRows"></ul>
@@ -863,13 +863,16 @@
     </form>
   </dialog>
 
-  <!-- A time card: its days and what they come to -->
-  <dialog id="hoursDialog" aria-labelledby="hoursTitle">
-    <div class="sheet">
-      <div class="sheet-head">
-        <h2 id="hoursTitle">Time card</h2>
-        <button class="icon-btn" type="button" data-close aria-label="Close">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  <!-- Hours and pay: a full screen with a calendar of one time card -->
+  <dialog id="hoursDialog" class="screen-dialog" aria-labelledby="hoursTitle">
+    <div class="sheet hours-screen">
+      <div class="screen-head">
+        <button class="icon-btn" type="button" data-close aria-label="Back to Home">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <h2 id="hoursTitle">Hours and pay</h2>
+        <button class="icon-btn" id="hoursSettings" type="button" aria-label="Pay rate and time card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
         </button>
       </div>
       <div class="card-nav">
@@ -889,10 +892,13 @@
         <p class="card-sub" id="cardSub"></p>
         <p class="card-tax" id="cardTax"></p>
       </div>
-      <ul class="hours-list" id="hoursList"></ul>
+      <div class="hours-cal">
+        <div class="cal-week" id="calWeek" aria-hidden="true"></div>
+        <div class="cal-grid" id="hoursCal" role="group" aria-labelledby="cardRange"></div>
+        <p class="cal-note" id="calNote"></p>
+      </div>
       <div class="sheet-actions">
         <button class="btn primary block" id="hoursAdd" type="button">Log hours</button>
-        <button class="btn block" id="hoursSettings" type="button">Pay rate and time card</button>
       </div>
     </div>
   </dialog>
