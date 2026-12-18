@@ -49,7 +49,7 @@ Paid by the hour? Turn on **Hours and pay rate** in Settings with your hourly ra
 - **Time cards.** A time card runs from the day after one close day to the next, like Nov 16 to Dec 15, and is paid on the first payday after it closes. Home shows the next paycheck and the time card you are working now, with the hours and the pay so far.
 - **Take-home pay.** Enter the percent taken out for taxes and deductions, or leave it blank: once you enter a paycheck on payday for a time card with hours, Funds works out the percent from it.
 - **Your budget follows.** Once a time card closes, its hours become the estimate for the payday that pays it, until you enter the real amount. On payday, tap **Use** to save the estimate, or enter what you got.
-- **Fix a day.** Tap a time card to see each day's hours and pay. Tap a day to change it or remove it, with Undo.
+- **A calendar of your hours.** Tap **Hours and pay** on Home for a full-screen calendar of one time card, with its payday and what it comes to. Each day shows its hours and today is ringed. Tap a day to log, change or remove its hours, with Undo, and use the arrows to step between time cards.
 
 ### Every kind of bill in one list
 Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills, monthly and yearly subscriptions, savings and Roth IRA contributions, with the account value for your net worth. Start typing a name like Netflix or Chase and Funds fills in the type for you.
@@ -203,10 +203,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=15` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 15 to 16:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=16` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 16 to 17:
 
 ```bash
-sed -i 's/?v=15/?v=16/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v15/funds-v16/; s/const V = '15'/const V = '16'/" sw.js
+sed -i 's/?v=16/?v=17/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v16/funds-v17/; s/const V = '16'/const V = '17'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

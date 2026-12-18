@@ -6,15 +6,15 @@ import {
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
   periodOf, periodRange, billMonth, dueDate, budgetStartDay, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=15';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=15';
-import { renderChart } from './chart.js?v=15';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=15';
-import { suggestNames, guessType } from './suggest.js?v=15';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=15';
-import { encodeQR, byteCapacity } from './qr.js?v=15';
-import { createKeypad, padDisplay } from './keypad.js?v=15';
-import { enableSwipe } from './swipe.js?v=15';
+} from './logic.js?v=16';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=16';
+import { renderChart } from './chart.js?v=16';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=16';
+import { suggestNames, guessType } from './suggest.js?v=16';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=16';
+import { encodeQR, byteCapacity } from './qr.js?v=16';
+import { createKeypad, padDisplay } from './keypad.js?v=16';
+import { enableSwipe } from './swipe.js?v=16';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -2449,7 +2449,7 @@ $('#copyWidget').addEventListener('click', async () => {
 const hoursDialog = $('#hoursDialog');
 const workDialog = $('#workDialog');
 const workForm = $('#workForm');
-// The time card the Time card sheet shows: { start, end }.
+// The time card the Hours and pay screen shows: { start, end }.
 let sheetCard = null;
 
 const timeCardClose = () => Number(state.work?.close) || 15;
@@ -2519,7 +2519,7 @@ function openHours(date) {
   if (!hoursDialog.open) hoursDialog.showModal();
 }
 
-// The Time card sheet: its payday, what it comes to, and each day's hours.
+// The Hours and pay screen: a time card's payday, what it comes to, and its calendar.
 function renderHoursSheet() {
   if (!sheetCard || !workOn(state)) return;
   sheetCard = timeCard(state.work, sheetCard.end);
@@ -2546,16 +2546,42 @@ function renderHoursSheet() {
   $('#cardTax').textContent = got != null ? `You got ${fmt(got)} on payday. ${taxLine}` : taxLine;
   $('#cardNext').disabled = open;
 
-  $('#hoursList').innerHTML = days.length
-    ? days.map((d) => `
-      <li>
-        <button class="hours-row" type="button" data-day="${esc(d.date)}" aria-label="${esc(`${longDate(d.date)}, ${hoursText(d.hours)}, ${fmt(round2(d.hours * rate))}. Change`)}">
-          <span class="row-title">${esc(longDate(d.date))}</span>
-          <span class="hours-h">${esc(hoursText(d.hours))}</span>
-          <span class="row-value">${esc(fmt(round2(d.hours * rate)))}</span>
-        </button>
-      </li>`).join('')
-    : `<li class="next-empty">No hours logged from ${esc(shortDate(sheetCard.start))} to ${esc(shortDate(sheetCard.end))}.</li>`;
+  renderHoursCal(days, rate, today);
+}
+
+// Narrow weekday letters, Sunday first (Nov 15, 2026 is a Sunday).
+const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2026, 10, 15 + i).toLocaleDateString(undefined, { weekday: 'narrow' }));
+const weekdayOf = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+const monthShort = (iso) => { const [y, m] = iso.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'short' }); };
+
+// The calendar: whole weeks around the time card. Each day of the card shows its hours and
+// opens the keypad. Days after today wait, and days outside the card are faded.
+function renderHoursCal(days, rate, today) {
+  const byDay = Object.fromEntries(days.map((d) => [d.date, d.hours]));
+  const first = addDays(sheetCard.start, -weekdayOf(sheetCard.start));
+  const last = addDays(sheetCard.end, 6 - weekdayOf(sheetCard.end));
+  const cells = [];
+  for (let d = first; d <= last; d = addDays(d, 1)) {
+    const n = Number(d.slice(8));
+    const inCard = d >= sheetCard.start && d <= sheetCard.end;
+    const num = inCard && (n === 1 || d === sheetCard.start) ? `${monthShort(d)} ${n}` : String(n);
+    const numHTML = `<span class="cal-num${num.length > 2 ? ' long' : ''}">${esc(num)}</span>`;
+    if (!inCard) {
+      cells.push(`<span class="cal-day is-out" aria-hidden="true">${numHTML}<span class="cal-h"></span></span>`);
+      continue;
+    }
+    const h = byDay[d];
+    const future = d > today;
+    const cls = ['cal-day', h ? 'has-hours' : '', d === today ? 'is-today' : '', future ? 'is-future' : ''].filter(Boolean).join(' ');
+    const label = `${longDate(d)}${d === today ? ', today' : ''}, ${h ? `${hoursText(h)}, ${fmt(round2(h * rate))}` : 'no hours'}`;
+    cells.push(`<button class="${cls}" type="button" data-day="${d}" aria-label="${esc(label)}"${future ? ' disabled' : ''}>${numHTML}<span class="cal-h">${h ? esc(hoursText(h).replace(' ', '')) : ''}</span></button>`);
+  }
+  $('#calWeek').innerHTML = WEEKDAYS.map((w) => `<span>${esc(w)}</span>`).join('');
+  $('#hoursCal').innerHTML = cells.join('');
+  const total = round2(days.reduce((t, d) => t + d.hours, 0));
+  $('#calNote').textContent = days.length
+    ? `${days.length} day${days.length === 1 ? '' : 's'} worked, ${hoursText(total)}. Tap a day to change it.`
+    : 'No hours logged yet. Tap a day to add its hours.';
 }
 
 // The day the Log hours button starts on: today in the card being worked, else the day after
@@ -2569,15 +2595,16 @@ function hoursStartDate() {
 }
 
 $('#hoursLog').addEventListener('click', () => openPad('hours', { date: todayISO() }));
+$('#hoursOpen').addEventListener('click', () => openHours(todayISO()));
 $('#hoursRows').addEventListener('click', (ev) => {
   const row = ev.target.closest('[data-card]');
   if (row) openHours(row.dataset.card);
 });
 $('#cardPrev').addEventListener('click', () => { sheetCard = cardBefore(state.work, sheetCard); renderHoursSheet(); });
 $('#cardNext').addEventListener('click', () => { sheetCard = cardAfter(state.work, sheetCard); renderHoursSheet(); });
-$('#hoursList').addEventListener('click', (ev) => {
-  const row = ev.target.closest('[data-day]');
-  if (row) openPad('hours', { date: row.dataset.day });
+$('#hoursCal').addEventListener('click', (ev) => {
+  const day = ev.target.closest('[data-day]');
+  if (day && !day.disabled) openPad('hours', { date: day.dataset.day });
 });
 $('#hoursAdd').addEventListener('click', () => openPad('hours', { date: hoursStartDate() }));
 $('#hoursSettings').addEventListener('click', () => {
