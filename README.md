@@ -43,6 +43,14 @@ Tell Funds when you get paid: weekly, every 2 weeks, twice a month or monthly. I
 
 Prefer a fixed monthly budget? Skip the pay schedule, or turn off **Start each budget month on payday**, and Funds works month by month as before.
 
+### Log your hours, see your next paycheck
+Paid by the hour? Turn on **Hours and pay rate** in Settings with your hourly rate and the day your time card closes, like the 15th. Then tap **Log hours** on Home after each shift, type the hours on the keypad, and Funds shows what your next paycheck comes to.
+
+- **Time cards.** A time card runs from the day after one close day to the next, like Nov 16 to Dec 15, and is paid on the first payday after it closes. Home shows the next paycheck and the time card you are working now, with the hours and the pay so far.
+- **Take-home pay.** Enter the percent taken out for taxes and deductions, or leave it blank: once you enter a paycheck on payday for a time card with hours, Funds works out the percent from it.
+- **Your budget follows.** Once a time card closes, its hours become the estimate for the payday that pays it, until you enter the real amount. On payday, tap **Use** to save the estimate, or enter what you got.
+- **Fix a day.** Tap a time card to see each day's hours and pay. Tap a day to change it or remove it, with Undo.
+
 ### Every kind of bill in one list
 Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills, monthly and yearly subscriptions, savings and Roth IRA contributions, with the account value for your net worth. Start typing a name like Netflix or Chase and Funds fills in the type for you.
 
@@ -174,11 +182,11 @@ Then open http://localhost:8000.
 | `index.html` | Page layout, tabs and sheets |
 | `styles.css` | Black and lime theme, responsive layout. Colors, font sizes, corner radii and shadows are named tokens at the top of the file |
 | `app.js` | UI, localStorage, import and export |
-| `logic.js` | Month math, payday-to-payday budget months, spending, spending trends, leftover carry over, daily allowance, payoff math and the recommendation rules |
+| `logic.js` | Month math, payday-to-payday budget months, hours worked and time cards, spending, spending trends, leftover carry over, daily allowance, payoff math and the recommendation rules |
 | `plan.js` | Debt-free plan, net worth, paychecks, goals and balance updates |
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
 | `chart.js` | The line charts you can drag across |
-| `keypad.js` | The large amount keypad |
+| `keypad.js` | The large keypad for amounts and hours |
 | `swipe.js` | Swipe actions on list rows |
 | `suggest.js` | Common bill names and their types |
 | `qr.js` | QR code generator (written for this app, no outside code) |
@@ -195,10 +203,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=14` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 14 to 15:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=15` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 15 to 16:
 
 ```bash
-sed -i 's/?v=14/?v=15/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v14/funds-v15/; s/const V = '14'/const V = '15'/" sw.js
+sed -i 's/?v=15/?v=16/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v15/funds-v16/; s/const V = '15'/const V = '16'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.
