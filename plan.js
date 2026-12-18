@@ -4,7 +4,7 @@
 import {
   HAS_BALANCE, addMonths, monthDiff, monthlyInterest, monthSummary, bnplRemaining, isActive,
   paydays, paydayDates, payBudget, dueDate,
-} from './logic.js?v=14';
+} from './logic.js?v=15';
 
 export { paydays };
 
@@ -131,6 +131,7 @@ export function paycheckPlan(state, m, schedule) {
       day: Number(date.slice(8)),
       amount: check ? check.amount : even,
       entered: check ? check.entered : null,
+      fromHours: !!(check && check.fromHours),
       bills: [],
       total: 0,
       early: 0,

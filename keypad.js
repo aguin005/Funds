@@ -10,8 +10,12 @@ export function createKeypad(root, onChange) {
   }).join('');
 
   let buf = '';
+  // After set(v, { replace: true }), the next digit starts a new number instead of adding to it.
+  let fresh = false;
   const api = {
     press(k) {
+      if (fresh && (k === '.' || /^\d$/.test(k))) buf = '';
+      fresh = false;
       if (k === 'back') {
         buf = buf.slice(0, -1);
       } else if (k === '.') {
@@ -28,8 +32,9 @@ export function createKeypad(root, onChange) {
     },
     value: () => (buf ? Math.round(Number(buf) * 100) / 100 || 0 : 0),
     text: () => buf,
-    set(v) {
+    set(v, { replace = false } = {}) {
       buf = v > 0 ? String(Math.round(v * 100) / 100) : '';
+      fresh = replace && !!buf;
       onChange();
     },
   };

@@ -259,16 +259,25 @@ export function paydayDates(state, m, schedule = state && state.paySchedule) {
 // With "Ask me on payday" on, budget month m's budget is the paychecks that land in it:
 // the amount entered for each payday, or until then an estimate from the paycheck before it.
 // Before any paycheck is entered, the estimate is the usual take-home amount, or the
-// monthly budget split across the paydays.
-export function payBudget(state, m) {
+// monthly budget split across the paydays. With hours tracking on, a payday whose time
+// cards closed before today is estimated from the hours logged on them instead.
+export function payBudget(state, m, today = new Date()) {
   const sch = state && state.paySchedule;
   if (!sch || !sch.ask) return null;
   const dates = paydayDates(state, m, sch);
   const got = state.paychecks || {};
   const entered = Object.keys(got).filter((k) => Number.isFinite(Number(got[k]))).sort();
   const fallback = getBudget(state.budgets || {}, m).amount;
+  const share = workOn(state) ? takeHomeShare(state) : null;
   const checks = dates.map((date) => {
     if (got[date] != null && Number.isFinite(Number(got[date]))) return { date, amount: round2(Number(got[date])), entered: true };
+    // Once the time cards a payday pays have closed, the hours logged on them make the estimate.
+    if (share) {
+      const h = hoursPay(state, date, today, share);
+      if (h && h.cards.length && !h.open && h.hours > 0 && h.net > 0) {
+        return { date, amount: h.net, entered: false, estimate: true, fromHours: true, hours: h.hours };
+      }
+    }
     const before = entered.filter((k) => k < date).pop();
     let est = null;
     if (before) est = Number(got[before]);
@@ -279,9 +288,148 @@ export function payBudget(state, m) {
   return { amount: round2(checks.reduce((t, c) => t + c.amount, 0)), checks };
 }
 
+/* ---------- hours worked ---------- */
+
+// With hours tracking on, state.work is { rate, close, tax } and state.hours maps a date
+// ('YYYY-MM-DD') to the hours worked that day. A time card runs from the day after one
+// close day to the next close day (the 16th to the 15th with close 15), and it is paid on
+// the first payday after it closes. tax is the percent taken out, or null to learn it
+// from the paychecks entered on payday.
+
+export const workOn = (state) => !!(state && state.work && Number(state.work.rate) > 0);
+
+const closeDay = (work) => Math.min(31, Math.max(1, Math.round(Number(work && work.close)) || 15));
+const closeOf = (work, m) => `${m}-${pad2(Math.min(closeDay(work), daysInMonth(m)))}`;
+
+// The time card a date falls in: { start, end }.
+export function timeCard(work, date) {
+  const iso = asIso(date);
+  let m = iso.slice(0, 7);
+  if (iso > closeOf(work, m)) m = addMonths(m, 1);
+  return { start: addDays(closeOf(work, addMonths(m, -1)), 1), end: closeOf(work, m) };
+}
+
+export const cardBefore = (work, card) => timeCard(work, addDays(card.start, -1));
+export const cardAfter = (work, card) => timeCard(work, addDays(card.end, 1));
+
+// The first payday after a date, moved for weekends when set. null without a pay schedule.
+export function paydayAfter(schedule, iso) {
+  if (!schedule) return null;
+  const move = fixedDays(schedule) ? schedule.weekend : null;
+  let best = null;
+  for (let i = 0; i < 3; i += 1) {
+    const k = addMonths(iso.slice(0, 7), i);
+    for (const d of paydays(schedule, k)) {
+      const p = shiftForWeekend(`${k}-${pad2(d)}`, move);
+      if (p > iso && (!best || p < best)) best = p;
+    }
+    if (best) return best;
+  }
+  return best;
+}
+
+// The time cards paid on a payday: those whose first payday after closing is that day.
+export function cardsPaidOn(state, payday) {
+  const work = state.work;
+  const out = [];
+  let c = timeCard(work, addDays(payday, -1));
+  for (let i = 0; i < 6; i += 1) {
+    if (c.end < payday) {
+      const p = paydayAfter(state.paySchedule, c.end);
+      if (p === payday) out.unshift(c);
+      else if (p && p < payday) break;
+    }
+    c = cardBefore(work, c);
+  }
+  return out;
+}
+
+// The days with hours in a time card, in date order.
+export function hoursIn(state, card) {
+  const h = state.hours || {};
+  return Object.keys(h)
+    .filter((d) => d >= card.start && d <= card.end && Number(h[d]) > 0)
+    .sort()
+    .map((date) => ({ date, hours: Number(h[date]) }));
+}
+
+const hoursOf = (days) => Math.round(days.reduce((t, d) => t + d.hours, 0) * 100) / 100;
+
+// The share of pay that is left after taxes and deductions: { keep, pct, from, date }.
+// A percent that was set wins. Otherwise it is learned from the latest paycheck entered
+// for a payday whose time cards have hours. null when neither is known.
+export function takeHomeShare(state) {
+  const work = state.work || {};
+  const set = Number(work.tax);
+  if (work.tax != null && work.tax !== '' && set >= 0 && set < 100) return { keep: 1 - set / 100, pct: set, from: 'set' };
+  const rate = Number(work.rate);
+  if (!(rate > 0) || !state.paySchedule) return null;
+  const got = state.paychecks || {};
+  const dates = Object.keys(got).filter((k) => Number(got[k]) > 0).sort().reverse();
+  for (const date of dates.slice(0, 12)) {
+    const gross = hoursOf(cardsPaidOn(state, date).flatMap((c) => hoursIn(state, c))) * rate;
+    if (!(gross > 0)) continue;
+    const keep = Number(got[date]) / gross;
+    if (keep >= 0.3 && keep <= 1) return { keep, pct: Math.round((1 - keep) * 1000) / 10, from: 'paycheck', date };
+  }
+  return null;
+}
+
+// What the hours paid on a payday come to: the time cards, the days, the hours, the pay
+// before taxes (gross) and the estimated take-home (net, null when the share is unknown).
+// open is true while a card is still taking hours.
+export function hoursPay(state, payday, today = new Date(), share = takeHomeShare(state)) {
+  if (!workOn(state)) return null;
+  const cards = cardsPaidOn(state, payday);
+  const days = cards.flatMap((c) => hoursIn(state, c));
+  const hours = hoursOf(days);
+  const gross = Math.round(hours * Number(state.work.rate) * 100) / 100;
+  return {
+    payday,
+    cards,
+    days,
+    hours,
+    gross,
+    net: share ? Math.round(gross * share.keep * 100) / 100 : null,
+    open: cards.some((c) => c.end >= asIso(today)),
+  };
+}
+
+// The next payday that pays a time card, with what it comes to. Today counts until its
+// paycheck is entered.
+export function nextHoursPay(state, today = new Date()) {
+  if (!workOn(state) || !state.paySchedule) return null;
+  const t = asIso(today);
+  const got = state.paychecks || {};
+  let p = paydayAfter(state.paySchedule, addDays(t, -1));
+  for (let i = 0; p && i < 4; i += 1) {
+    const paid = p === t && got[p] != null && Number.isFinite(Number(got[p]));
+    if (!paid && cardsPaidOn(state, p).length) return hoursPay(state, p, today);
+    p = paydayAfter(state.paySchedule, p);
+  }
+  return null;
+}
+
+// The time card a date falls in, with its hours, pay so far and the payday it is paid on.
+export function cardPay(state, date = new Date(), share = takeHomeShare(state)) {
+  if (!workOn(state)) return null;
+  const card = timeCard(state.work, date);
+  const days = hoursIn(state, card);
+  const hours = hoursOf(days);
+  const gross = Math.round(hours * Number(state.work.rate) * 100) / 100;
+  return {
+    card,
+    days,
+    hours,
+    gross,
+    net: share ? Math.round(gross * share.keep * 100) / 100 : null,
+    payday: paydayAfter(state.paySchedule, card.end),
+  };
+}
+
 // Paydays in the current budget month that have come and still need an amount.
 export function paydaysToEnter(state, today = new Date()) {
-  const pay = payBudget(state, periodOf(state, today));
+  const pay = payBudget(state, periodOf(state, today), today);
   if (!pay) return [];
   const t = asIso(today);
   return pay.checks.filter((c) => !c.entered && c.date <= t);
