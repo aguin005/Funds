@@ -24,7 +24,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=15">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -58,7 +58,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=14"></script>
+  <script type="module" src="app.js?v=15"></script>
 </head>
 <body>
   <div class="boot-error" id="bootError" role="alert" hidden>
@@ -182,6 +182,14 @@
             <span class="stat-value" id="dueValue"></span>
             <span class="stat-sub" id="paidValue"></span>
           </button>
+        </section>
+
+        <section class="up-next hours-home" id="hoursHome" aria-labelledby="hoursHomeTitle" hidden>
+          <div class="section-head">
+            <h2 class="section-title small-title" id="hoursHomeTitle">Hours and pay</h2>
+            <button class="btn small" id="hoursLog" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Log hours</button>
+          </div>
+          <ul class="next-list" id="hoursRows"></ul>
         </section>
 
         <section class="up-next" aria-labelledby="upNextTitle">
@@ -363,6 +371,10 @@
           <div class="rows">
             <button class="stat-row" id="paySetting" type="button">
               <span class="row-text"><span class="row-title">Pay schedule</span><span class="row-sub" id="paySettingSub"></span></span>
+              <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+            </button>
+            <button class="stat-row" id="hoursSetting" type="button">
+              <span class="row-text"><span class="row-title">Hours and pay rate</span><span class="row-sub" id="hoursSettingSub"></span></span>
               <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
             </button>
             <button class="stat-row" id="copyWidget" type="button">
@@ -614,6 +626,7 @@
         <label><input type="radio" name="padSign" value="sub"><span>&minus; Subtract</span></label>
       </div>
       <p class="pad-amount" id="padAmount" aria-live="polite">$0</p>
+      <p class="pad-hint" id="padHint" hidden></p>
       <div class="cat-chips" id="padCats" role="radiogroup" aria-label="Category" hidden></div>
       <div class="pad-meta">
         <label class="sr-only" for="padNote">Note</label>
@@ -816,6 +829,72 @@
         <button class="btn danger-text block" type="button" id="payClear" hidden>Remove pay schedule</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Hours and pay rate -->
+  <dialog id="workDialog" aria-labelledby="workTitle">
+    <form id="workForm" class="sheet" novalidate>
+      <div class="sheet-head">
+        <h2 id="workTitle">Hours and pay</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <p class="sheet-detail">Log the hours you work each day, and Funds works out what your next paycheck comes to.</p>
+      <label class="field">
+        <span class="label">Hourly rate</span>
+        <input name="rate" inputmode="decimal" autocomplete="off" placeholder="20.00">
+      </label>
+      <div class="field">
+        <label class="label" for="workClose">Time card closes on the</label>
+        <input id="workClose" name="close" type="number" inputmode="numeric" min="1" max="31" placeholder="15">
+        <p class="muted small" id="workCloseHint"></p>
+      </div>
+      <div class="field">
+        <label class="label" for="workTax">Taken out for taxes and deductions, %</label>
+        <input id="workTax" name="tax" inputmode="decimal" autocomplete="off" placeholder="Optional">
+        <p class="muted small" id="workTaxHint"></p>
+      </div>
+      <p class="form-error" id="workError" role="alert"></p>
+      <div class="sheet-actions">
+        <button class="btn primary block" type="submit">Save</button>
+        <button class="btn danger-text block" type="button" id="workOff" hidden>Stop tracking hours</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- A time card: its days and what they come to -->
+  <dialog id="hoursDialog" aria-labelledby="hoursTitle">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h2 id="hoursTitle">Time card</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="card-nav">
+        <button class="icon-btn" id="cardPrev" type="button" aria-label="Time card before">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <div class="card-nav-text">
+          <p class="card-range" id="cardRange"></p>
+          <p class="card-paid" id="cardPaid"></p>
+        </div>
+        <button class="icon-btn" id="cardNext" type="button" aria-label="Time card after">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+      <div class="card-sum">
+        <p class="card-big" id="cardBig"></p>
+        <p class="card-sub" id="cardSub"></p>
+        <p class="card-tax" id="cardTax"></p>
+      </div>
+      <ul class="hours-list" id="hoursList"></ul>
+      <div class="sheet-actions">
+        <button class="btn primary block" id="hoursAdd" type="button">Log hours</button>
+        <button class="btn block" id="hoursSettings" type="button">Pay rate and time card</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Send by QR code -->

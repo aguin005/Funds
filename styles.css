@@ -725,6 +725,8 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   z-index: 30;
 }
 .toast:not(.has-action) { padding-right: 18px; }
+/* Inside an open sheet: at the bottom of the sheet. */
+.toast.in-sheet { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom)); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .toast-action {
   flex: none;
@@ -904,6 +906,8 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   overflow-wrap: anywhere;
 }
 .pad-amount.is-empty { color: var(--muted); }
+.pad-hint { margin: -4px 0 0; text-align: center; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.pad-hint[hidden] { display: none; }
 .cat-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1307,6 +1311,41 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--lime); }
 .date-badge.is-late span,
 .date-badge.is-late strong { color: var(--red); }
 .next-empty { padding: 10px 0; font-size: var(--fs-sm); color: var(--muted); }
+
+/* ---------- hours worked ---------- */
+
+.hours-home[hidden] { display: none; }
+.hours-home .section-head { margin-bottom: 0; }
+.row-end { flex: none; display: grid; justify-items: end; text-align: right; }
+.row-end .row-sub { font-size: var(--fs-xs); }
+.card-nav { display: flex; align-items: center; gap: 8px; }
+.card-nav .icon-btn:disabled { opacity: 0.3; pointer-events: none; }
+.card-nav-text { flex: 1; min-width: 0; text-align: center; }
+.card-range { font-size: var(--fs-lg); font-weight: 600; }
+.card-paid { font-size: var(--fs-sm); color: var(--muted); }
+.card-sum { display: grid; gap: 4px; padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
+.card-big { font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.card-sub { font-size: var(--fs-sm); color: var(--text-2); }
+.card-tax { font-size: var(--fs-xs); color: var(--muted); }
+.hours-list { display: grid; max-height: 40svh; overflow-y: auto; }
+.hours-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.hours-row:hover .row-title { color: var(--lime); }
+.hours-row .row-title { flex: 1; min-width: 0; font-weight: 500; }
+.hours-h { color: var(--text-2); }
+.hours-row .row-value { min-width: 84px; text-align: right; }
 .setup-pay { justify-self: start; margin-top: 0; }
 .check-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .check-box[hidden] { display: none; }

@@ -5,15 +5,16 @@ import {
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
   periodOf, periodRange, billMonth, dueDate, budgetStartDay, addDays, daysBetween, paydaysToEnter,
-} from './logic.js?v=14';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=14';
-import { renderChart } from './chart.js?v=14';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=14';
-import { suggestNames, guessType } from './suggest.js?v=14';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=14';
-import { encodeQR, byteCapacity } from './qr.js?v=14';
-import { createKeypad, padDisplay } from './keypad.js?v=14';
-import { enableSwipe } from './swipe.js?v=14';
+  workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
+} from './logic.js?v=15';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=15';
+import { renderChart } from './chart.js?v=15';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=15';
+import { suggestNames, guessType } from './suggest.js?v=15';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=15';
+import { encodeQR, byteCapacity } from './qr.js?v=15';
+import { createKeypad, padDisplay } from './keypad.js?v=15';
+import { enableSwipe } from './swipe.js?v=15';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -35,6 +36,9 @@ const blank = () => ({
   paychecks: {},
   // What happened to each ended month's leftover money, by month.
   rollovers: {},
+  // Hours tracking: { rate, close, tax } (null when off), and hours worked by date.
+  work: null,
+  hours: {},
   // Net worth as last seen in each month ({ assets, debts }), for the net worth chart.
   worth: {},
   settings: {
@@ -78,6 +82,12 @@ function normalize(d) {
     paychecks: isObj(d.paychecks) ? d.paychecks : {},
     rollovers: isObj(d.rollovers) ? d.rollovers : {},
     worth: isObj(d.worth) ? d.worth : {},
+    work: isObj(d.work) && Number(d.work.rate) > 0 ? d.work : null,
+    hours: isObj(d.hours)
+      ? Object.fromEntries(Object.entries(d.hours)
+        .filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && Number(v) > 0 && Number(v) <= 24)
+        .map(([k, v]) => [k, Number(v)]))
+      : {},
     settings: { ...b.settings, ...(isObj(d.settings) ? d.settings : {}) },
   };
 }
@@ -179,13 +189,28 @@ function todayISO() {
 
 const monthName = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'long' }); };
 const shortDate = (ymd) => { const [y, mo, d] = ymd.split('-').map(Number); return new Date(y, mo - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+// "Tue, Jan 5"
+const longDate = (ymd) => { const [y, mo, d] = ymd.split('-').map(Number); return new Date(y, mo - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
+// "8 h", "7.5 h", "7.75 h"
+const hoursText = (h) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/, '')} h`;
 
 /* ---------- toast with Undo ---------- */
 
 let toastTimer;
 let toastRun = null;
+// An open sheet makes the rest of the page untappable, so a toast shown while one is open
+// goes inside the top sheet, where its Undo can be tapped. Otherwise it sits on the page.
+function placeToast() {
+  const el = $('#toast');
+  const sheets = [...document.querySelectorAll('dialog[open]')].filter((d) => d.matches(':modal'));
+  const host = sheets.length ? sheets[sheets.length - 1] : document.body;
+  if (el.parentElement !== host) host.appendChild(el);
+  el.classList.toggle('in-sheet', host !== document.body);
+}
+
 function toast(msg, action = null) {
   const el = $('#toast');
+  placeToast();
   $('#toastText').textContent = msg;
   const btn = $('#toastAction');
   toastRun = action ? action.run : null;
@@ -431,7 +456,10 @@ function budgetNote(s) {
   if (b.pay) {
     const checks = b.pay.checks;
     if (!checks.length) return 'No payday';
-    if (checks.length === 1) return checks[0].entered ? `Paid ${shortDate(checks[0].date)}` : `Estimate, ${shortDate(checks[0].date)}`;
+    if (checks.length === 1) {
+      const c = checks[0];
+      return c.entered ? `Paid ${shortDate(c.date)}` : `${c.fromHours ? 'From hours' : 'Estimate'}, ${shortDate(c.date)}`;
+    }
     const got = checks.filter((c) => c.entered).length;
     if (got === checks.length) return `${got} paychecks`;
     return got ? `${got} of ${checks.length} entered` : `Estimate, ${checks.length} paychecks`;
@@ -448,12 +476,15 @@ function renderPaydayCard() {
   const c = todo[0];
   const isToday = c.date === todayISO();
   $('#paydayTitle').textContent = isToday ? 'Payday! How much did you get?' : `How much did you get paid on ${shortDate(c.date)}?`;
-  $('#paydaySub').textContent = c.estimate
-    ? `${monthName(view)}'s budget uses ${fmt(c.amount)} until you enter it.`
-    : `It becomes ${monthName(view)}'s budget.`;
+  $('#paydaySub').textContent = c.fromHours
+    ? `Your ${hoursText(c.hours)} come to about ${fmt(c.amount)}. ${monthName(view)}'s budget uses that until you enter it.`
+    : c.estimate
+      ? `${monthName(view)}'s budget uses ${fmt(c.amount)} until you enter it.`
+      : `It becomes ${monthName(view)}'s budget.`;
   const same = $('#paydaySame');
   same.hidden = !c.estimate;
-  same.textContent = `Same, ${Number.isInteger(c.amount) ? fmtWhole(c.amount) : fmt(c.amount)}`;
+  const amt = Number.isInteger(c.amount) ? fmtWhole(c.amount) : fmt(c.amount);
+  same.textContent = c.fromHours ? `Use ${amt}` : `Same, ${amt}`;
   card.dataset.date = c.date;
   card.dataset.amount = String(c.amount);
 }
@@ -639,6 +670,8 @@ function render() {
   safely('payday card', renderPaydayCard);
   safely('pay question', renderPayAsk);
   safely('leftover card', renderLeftoverCard);
+  safely('hours', renderHoursHome);
+  if (hoursDialog.open) safely('time card', renderHoursSheet);
   safely('up next', () => renderUpNext(s));
   safely('recommendations', () => renderRecs());
   safely('bills', () => renderList(s));
@@ -1183,9 +1216,13 @@ function renderPadCats() {
 function updatePad() {
   const buf = pad.text();
   const amount = $('#padAmount');
-  amount.textContent = padDisplay(buf, state.settings.currency);
+  amount.textContent = padMode.kind === 'hours' ? `${buf || '0'} h` : padDisplay(buf, state.settings.currency);
   amount.classList.toggle('is-empty', !buf);
-  if (padMode.kind === 'adjust') {
+  if (padMode.kind === 'hours') {
+    const rate = Number(state.work?.rate) || 0;
+    $('#padHint').textContent = buf ? `${fmt(round2(pad.value() * rate))} before taxes` : `At ${fmt(rate)} an hour`;
+    $('#padSave').textContent = state.hours[$('#padDate').value] ? 'Save' : 'Log hours';
+  } else if (padMode.kind === 'adjust') {
     const sub = document.querySelector('input[name="padSign"]:checked').value === 'sub';
     $('#padTitle').textContent = sub ? `Subtract from ${monthName(view)}` : `Add to ${monthName(view)}`;
     $('#padSave').textContent = sub ? `Subtract from ${monthName(view)}` : `Add to ${monthName(view)}`;
@@ -1201,13 +1238,18 @@ function openPad(kind, opts = {}) {
   $('#padError').textContent = '';
   const isBuy = kind === 'buy';
   const isPay = kind === 'paycheck';
-  $('#padNote').hidden = isPay;
-  $('#padSign').hidden = isBuy || isPay;
+  const isHours = kind === 'hours';
+  $('#padNote').hidden = isPay || isHours;
+  $('#padSign').hidden = isBuy || isPay || isHours;
   $('#padCats').hidden = !isBuy;
-  $('#padDate').hidden = !isBuy;
+  $('#padDate').hidden = !isBuy && !isHours;
+  $('#padHint').hidden = !isHours;
   $('#padToBill').hidden = !isBuy || !!opts.id;
   $('#padDelete').hidden = !opts.id && !(isPay && state.paychecks[opts.date] != null);
-  if (isPay) {
+  if (isHours) {
+    $('#padDate').value = opts.date || todayISO();
+    syncHoursPad();
+  } else if (isPay) {
     $('#padTitle').textContent = `Paycheck, ${shortDate(opts.date)}`;
     const had = state.paychecks[opts.date];
     const est = (monthSummary(state, periodOf(state, opts.date)).budget.pay?.checks || []).find((c) => c.date === opts.date);
@@ -1241,6 +1283,19 @@ $('#padCats').addEventListener('click', (ev) => {
 
 $('#padSign').addEventListener('change', updatePad);
 
+// Logging hours: a day that already has hours opens with them, to change or remove.
+function syncHoursPad() {
+  const date = $('#padDate').value;
+  const had = /^\d{4}-\d{2}-\d{2}$/.test(date) ? state.hours[date] : null;
+  $('#padTitle').textContent = had ? `Hours, ${longDate(date)}` : 'Log hours';
+  $('#padDelete').hidden = !had;
+  $('#padError').textContent = '';
+  // Typing replaces the hours already logged, so 8 on a day with 8 h stays 8, not 88.
+  pad.set(had || 0, { replace: true });
+}
+
+$('#padDate').addEventListener('change', () => { if (padMode.kind === 'hours') syncHoursPad(); });
+
 // Typing on a keyboard works too, except while writing the note or picking a date.
 padDialog.addEventListener('keydown', (ev) => {
   if (ev.target.matches('input, textarea, select')) {
@@ -1259,6 +1314,21 @@ padDialog.addEventListener('keydown', (ev) => {
 });
 
 $('#padSave').addEventListener('click', () => {
+  if (padMode.kind === 'hours') {
+    const h = pad.value();
+    const date = $('#padDate').value;
+    if (!(h > 0) || h > 24) {
+      $('#padError').textContent = 'Enter the hours you worked that day, up to 24.';
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      $('#padError').textContent = 'Pick the day you worked.';
+      return;
+    }
+    closeDialog(padDialog);
+    withUndo(`Logged ${hoursText(h)} for ${shortDate(date)}`, () => { state.hours[date] = h; });
+    return;
+  }
   const amount = pad.value();
   if (!(amount > 0)) {
     $('#padError').textContent = 'Enter an amount.';
@@ -1298,6 +1368,11 @@ $('#padSave').addEventListener('click', () => {
 
 $('#padDelete').addEventListener('click', () => {
   closeDialog(padDialog);
+  if (padMode.kind === 'hours') {
+    const date = $('#padDate').value;
+    withUndo(`Hours for ${shortDate(date)} removed`, () => { delete state.hours[date]; });
+    return;
+  }
   if (padMode.kind === 'paycheck') {
     const date = padMode.date;
     withUndo(`Paycheck for ${shortDate(date)} removed`, () => { delete state.paychecks[date]; });
@@ -2227,7 +2302,7 @@ function renderPaychecks() {
   const when = (b) => (crosses ? shortDate(b.date) : ordinal(b.due));
   const howMuch = (g) => {
     if (plan.fromBudget) return ' (your budget split evenly)';
-    if (plan.fromPay) return g.entered ? '' : ' (estimate)';
+    if (plan.fromPay) return g.entered ? '' : g.fromHours ? ' (estimate from your hours)' : ' (estimate)';
     return '';
   };
   $('#payBody').innerHTML = plan.groups.map((g, i) => `
@@ -2348,9 +2423,7 @@ function widgetText() {
   const m = nowMonth();
   const s = monthSummary(state, m);
   const r = periodRange(state, m);
-  const payday = addDays(r.end, 1);
-  const [y, mo, d] = payday.split('-').map(Number);
-  const paydayLong = new Date(y, mo - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const paydayLong = longDate(addDays(r.end, 1));
   const onPayday = budgetStartDay(state) > 1;
   return [
     'Funds widget update',
@@ -2370,6 +2443,204 @@ $('#copyWidget').addEventListener('click', async () => {
   const ok = await copyToClipboard(widgetText());
   toast(ok ? 'Copied. Paste it to Claude to update your widget.' : 'Could not copy. Try again.');
 });
+
+/* ---------- hours worked ---------- */
+
+const hoursDialog = $('#hoursDialog');
+const workDialog = $('#workDialog');
+const workForm = $('#workForm');
+// The time card the Time card sheet shows: { start, end }.
+let sheetCard = null;
+
+const timeCardClose = () => Number(state.work?.close) || 15;
+const dateBadge = (iso) => {
+  if (!iso) return '<span class="date-badge" aria-hidden="true"><span>&nbsp;</span><strong>–</strong></span>';
+  const [y, mo, d] = iso.split('-').map(Number);
+  const mon = new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'short' }).toUpperCase();
+  return `<span class="date-badge" aria-hidden="true"><span>${esc(mon)}</span><strong>${d}</strong></span>`;
+};
+
+// One row on Home: a payday, the time card it pays, and what the hours come to.
+function hoursRow({ title, payday, card, hours, gross, net, open }) {
+  const span = `${shortDate(card.start)} to ${shortDate(card.end)}`;
+  const sub = hours > 0 ? `${hoursText(hours)}${open ? ' so far' : ''}, ${span}` : `No hours yet, ${span}`;
+  const value = net != null ? net : gross;
+  const kind = net != null ? 'take-home' : 'before taxes';
+  const label = `${title}${payday ? `, payday ${longDate(payday)}` : ''}. ${hours > 0 ? `${hoursText(hours)}${open ? ' so far' : ''}` : 'No hours yet'}, ${span}. ${fmt(value)} ${kind}.`;
+  return `
+    <li>
+      <button class="next-row" type="button" data-card="${esc(card.start)}" aria-label="${esc(label)}">
+        ${dateBadge(payday)}
+        <span class="row-text"><span class="row-title">${esc(title)}</span><span class="row-sub">${esc(sub)}</span></span>
+        <span class="row-end"><span class="row-value">${esc(fmt(value))}</span><span class="row-sub">${kind}</span></span>
+      </button>
+    </li>`;
+}
+
+// Home: the next paycheck from hours, and the time card being worked now when it is paid later.
+function renderHoursHome() {
+  const on = workOn(state) && view === nowMonth();
+  $('#hoursHome').hidden = !on;
+  if (!on) return;
+  const today = todayISO();
+  const share = takeHomeShare(state);
+  const next = nextHoursPay(state, today);
+  const cur = cardPay(state, today, share);
+  const rows = [];
+  if (next) {
+    rows.push(hoursRow({
+      title: next.payday === today ? 'Paycheck today' : 'Next paycheck',
+      payday: next.payday,
+      card: { start: next.cards[0].start, end: next.cards[next.cards.length - 1].end },
+      hours: next.hours,
+      gross: next.gross,
+      net: next.net,
+      open: next.open,
+    }));
+  }
+  if (!next || !next.cards.some((c) => c.start === cur.card.start)) {
+    rows.push(hoursRow({ title: 'This time card', payday: cur.payday, card: cur.card, hours: cur.hours, gross: cur.gross, net: cur.net, open: true }));
+  }
+  if (!state.paySchedule) {
+    rows.push('<li class="next-empty">Set your pay schedule to see which payday pays each time card.</li>');
+  } else if (!share) {
+    rows.push('<li class="next-empty">Before taxes. Add the % taken out under Settings, Hours and pay rate, or enter a paycheck on payday, to see take-home pay.</li>');
+  }
+  $('#hoursRows').innerHTML = rows.join('');
+}
+
+function openHours(date) {
+  if (!workOn(state)) {
+    openWork();
+    return;
+  }
+  sheetCard = timeCard(state.work, date || todayISO());
+  renderHoursSheet();
+  if (!hoursDialog.open) hoursDialog.showModal();
+}
+
+// The Time card sheet: its payday, what it comes to, and each day's hours.
+function renderHoursSheet() {
+  if (!sheetCard || !workOn(state)) return;
+  sheetCard = timeCard(state.work, sheetCard.end);
+  const today = todayISO();
+  const rate = Number(state.work.rate);
+  const share = takeHomeShare(state);
+  const days = hoursIn(state, sheetCard);
+  const hours = round2(days.reduce((t, d) => t + d.hours, 0));
+  const gross = round2(hours * rate);
+  const net = share ? round2(gross * share.keep) : null;
+  const open = sheetCard.end >= today;
+  const payday = paydayAfter(state.paySchedule, sheetCard.end);
+  const got = payday && state.paychecks[payday] != null ? Number(state.paychecks[payday]) : null;
+
+  $('#cardRange').textContent = `${shortDate(sheetCard.start)} to ${shortDate(sheetCard.end)}`;
+  $('#cardPaid').textContent = payday ? `Payday ${longDate(payday)}${open ? ', still open' : ''}` : 'Set your pay schedule to see its payday';
+  $('#cardBig').textContent = fmt(net != null ? net : gross);
+  $('#cardSub').textContent = `${net != null ? 'Take-home, about' : 'Before taxes'}${open ? ', so far' : ''}. ${hoursText(hours)} at ${fmt(rate)} an hour${net != null ? ` is ${fmt(gross)} before taxes` : ''}.`;
+  const taxLine = !share
+    ? 'Add the % taken out for taxes in the pay rate settings, or enter a paycheck on payday, to see take-home pay.'
+    : share.from === 'set'
+      ? `${share.pct}% taken out for taxes and deductions.`
+      : `${share.pct}% taken out, learned from your ${shortDate(share.date)} paycheck.`;
+  $('#cardTax').textContent = got != null ? `You got ${fmt(got)} on payday. ${taxLine}` : taxLine;
+  $('#cardNext').disabled = open;
+
+  $('#hoursList').innerHTML = days.length
+    ? days.map((d) => `
+      <li>
+        <button class="hours-row" type="button" data-day="${esc(d.date)}" aria-label="${esc(`${longDate(d.date)}, ${hoursText(d.hours)}, ${fmt(round2(d.hours * rate))}. Change`)}">
+          <span class="row-title">${esc(longDate(d.date))}</span>
+          <span class="hours-h">${esc(hoursText(d.hours))}</span>
+          <span class="row-value">${esc(fmt(round2(d.hours * rate)))}</span>
+        </button>
+      </li>`).join('')
+    : `<li class="next-empty">No hours logged from ${esc(shortDate(sheetCard.start))} to ${esc(shortDate(sheetCard.end))}.</li>`;
+}
+
+// The day the Log hours button starts on: today in the card being worked, else the day after
+// the last day logged in the card shown, so a past card fills in day by day.
+function hoursStartDate() {
+  const today = todayISO();
+  if (!sheetCard || (today >= sheetCard.start && today <= sheetCard.end)) return today;
+  const days = hoursIn(state, sheetCard);
+  const after = days.length ? addDays(days[days.length - 1].date, 1) : sheetCard.start;
+  return after <= sheetCard.end && after <= today ? after : sheetCard.start;
+}
+
+$('#hoursLog').addEventListener('click', () => openPad('hours', { date: todayISO() }));
+$('#hoursRows').addEventListener('click', (ev) => {
+  const row = ev.target.closest('[data-card]');
+  if (row) openHours(row.dataset.card);
+});
+$('#cardPrev').addEventListener('click', () => { sheetCard = cardBefore(state.work, sheetCard); renderHoursSheet(); });
+$('#cardNext').addEventListener('click', () => { sheetCard = cardAfter(state.work, sheetCard); renderHoursSheet(); });
+$('#hoursList').addEventListener('click', (ev) => {
+  const row = ev.target.closest('[data-day]');
+  if (row) openPad('hours', { date: row.dataset.day });
+});
+$('#hoursAdd').addEventListener('click', () => openPad('hours', { date: hoursStartDate() }));
+$('#hoursSettings').addEventListener('click', () => {
+  closeDialog(hoursDialog);
+  openWork();
+});
+
+// The Hours and pay sheet: hourly rate, the day time cards close, and the % taken out.
+function syncWorkHints() {
+  const f = workForm.elements;
+  const close = parseInt(f.close.value, 10);
+  const work = { close: close >= 1 && close <= 31 ? close : 15 };
+  const card = timeCard(work, todayISO());
+  const payday = paydayAfter(state.paySchedule, card.end);
+  $('#workCloseHint').textContent = payday
+    ? `Hours from ${shortDate(card.start)} to ${shortDate(card.end)} are paid ${longDate(payday)}, the first payday after the time card closes.`
+    : 'Set your pay schedule too, so Funds knows which payday pays each time card.';
+  const learned = takeHomeShare({ ...state, work: { ...(state.work || {}), rate: parseNumber(f.rate.value) || state.work?.rate, tax: null } });
+  $('#workTaxHint').textContent = learned
+    ? `Leave blank to use ${learned.pct}%, learned from your ${shortDate(learned.date)} paycheck.`
+    : 'Leave blank and Funds works it out from the first paycheck you enter for a time card with hours. Until then it shows pay before taxes.';
+}
+
+function openWork() {
+  const w = state.work;
+  const f = workForm.elements;
+  workForm.reset();
+  $('#workError').textContent = '';
+  f.rate.value = w ? w.rate : '';
+  f.close.value = w ? timeCardClose() : 15;
+  f.tax.value = w && w.tax != null ? w.tax : '';
+  $('#workOff').hidden = !w;
+  syncWorkHints();
+  workDialog.showModal();
+}
+
+workForm.addEventListener('input', syncWorkHints);
+
+workForm.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const f = workForm.elements;
+  const rate = parseNumber(f.rate.value);
+  const close = parseInt(f.close.value || '15', 10);
+  const taxText = f.tax.value.trim();
+  const tax = taxText === '' ? null : parseNumber(taxText);
+  const err = $('#workError');
+  if (!(rate > 0)) { err.textContent = 'Enter how much you make an hour.'; return; }
+  if (!(close >= 1 && close <= 31)) { err.textContent = 'Pick the day your time card closes, from 1 to 31.'; return; }
+  if (taxText !== '' && !(tax >= 0 && tax < 100)) { err.textContent = 'Enter a percent from 0 to 99, or leave it blank.'; return; }
+  closeDialog(workDialog);
+  const first = !state.work;
+  state.work = { rate, close, tax };
+  save();
+  render();
+  toast(first ? 'Hours are on. Log them from Home.' : 'Hours and pay saved');
+});
+
+$('#workOff').addEventListener('click', () => {
+  closeDialog(workDialog);
+  withUndo('Stopped tracking hours. Your logged hours are kept.', () => { state.work = null; });
+});
+
+$('#hoursSetting').addEventListener('click', openWork);
 
 /* ---------- savings goals ---------- */
 
@@ -2483,6 +2754,9 @@ function renderSettings() {
     ? `From ${monthLabel(state.settings.rolloverFrom)} on, what is left, or overspent, moves into the next month when a month ends.`
     : 'When a month ends, what is left, or overspent, moves into the next month. When off, Home asks you each month.';
   $('#paySettingSub').textContent = describeSchedule(state.paySchedule);
+  $('#hoursSettingSub').textContent = workOn(state)
+    ? `${fmt(state.work.rate)} an hour, time card closes on the ${ordinal(timeCardClose())}`
+    : 'Log the hours you work and see your next paycheck';
   const limitInput = $('#rothLimit');
   const year = Number(view.slice(0, 4));
   limitInput.placeholder = `IRS limit for ${year}: ${realFmt(rothLimit(year))}`;
@@ -2976,10 +3250,12 @@ watchWidth($('#worthChart'), () => { if (worthSeries) renderWorth(); });
 
 /* ---------- dialogs close on backdrop tap and close buttons ---------- */
 
-for (const d of [expenseDialog, budgetDialog, leftoverDialog, padDialog, catDialog, calendarDialog, typeDialog, goalDialog, payDialog, sendDialog, receiveDialog, importDialog]) {
+for (const d of [expenseDialog, budgetDialog, leftoverDialog, padDialog, catDialog, calendarDialog, typeDialog, goalDialog, payDialog, workDialog, hoursDialog, sendDialog, receiveDialog, importDialog]) {
   d.addEventListener('click', (ev) => {
     if (ev.target === d || ev.target.closest('[data-close]')) closeDialog(d);
   });
+  // A toast showing in a sheet that closes moves back out, so its Undo stays in reach.
+  d.addEventListener('close', () => { if (d.contains($('#toast'))) placeToast(); });
 }
 
 // Keep multiple open tabs in sync.
