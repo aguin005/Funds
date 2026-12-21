@@ -6,15 +6,15 @@ import {
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
   periodOf, periodRange, billMonth, dueDate, budgetStartDay, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=16';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=16';
-import { renderChart } from './chart.js?v=16';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=16';
-import { suggestNames, guessType } from './suggest.js?v=16';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=16';
-import { encodeQR, byteCapacity } from './qr.js?v=16';
-import { createKeypad, padDisplay } from './keypad.js?v=16';
-import { enableSwipe } from './swipe.js?v=16';
+} from './logic.js?v=17';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=17';
+import { renderChart } from './chart.js?v=17';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=17';
+import { suggestNames, guessType } from './suggest.js?v=17';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=17';
+import { encodeQR, byteCapacity } from './qr.js?v=17';
+import { createKeypad, padDisplay } from './keypad.js?v=17';
+import { enableSwipe } from './swipe.js?v=17';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -71,7 +71,9 @@ function normalize(d) {
     version: 1,
     budgets: isObj(d.budgets) ? d.budgets : {},
     adjustments: isObj(d.adjustments) ? d.adjustments : {},
-    expenses: Array.isArray(d.expenses) ? d.expenses.filter((e) => e && e.id && TYPES[e.type]) : [],
+    expenses: Array.isArray(d.expenses)
+      ? d.expenses.filter((e) => e && e.id && TYPES[e.type] && /^\d{4}-\d{2}$/.test(e.start || ''))
+      : [],
     paid: isObj(d.paid) ? d.paid : {},
     purchases: Array.isArray(d.purchases)
       ? d.purchases.filter((p) => p && p.id && Number(p.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(p.date || ''))
@@ -126,6 +128,8 @@ let state = load();
 // The budget month today falls in. With a payday start, it changes on payday, not on the 1st.
 const nowMonth = () => periodOf(state);
 let view = nowMonth();
+// The budget month that was current when the page was last drawn.
+let seenNow = view;
 let editingId = null;
 let tab = 'home';
 let expView = 'bills';
@@ -233,13 +237,16 @@ $('#toastAction').addEventListener('click', () => {
 // `message` can be a function, to describe the result after the change.
 function withUndo(message, change) {
   const before = JSON.stringify(state);
+  const wasView = view;
   change();
+  const jumped = view !== wasView;
   save();
   render();
   toast(typeof message === 'function' ? message() : message, {
     label: 'Undo',
     run: () => {
       state = normalize(JSON.parse(before));
+      if (jumped) view = wasView;
       save();
       render();
       toast('Undone');
@@ -636,7 +643,17 @@ function renderChartArea() {
 
 /* ---------- render ---------- */
 
+// When a new budget month starts while Funds is open, move to it, unless another month is
+// being looked at. An open sheet keeps its month until it closes.
+function followNow() {
+  const now = nowMonth();
+  if (now === seenNow || document.querySelector('dialog[open]')) return;
+  if (view === seenNow) view = now;
+  seenNow = now;
+}
+
 function render() {
+  followNow();
   const s = monthSummary(state, view);
   const isCurrent = view === nowMonth();
 
@@ -730,7 +747,7 @@ function metaFor(e, skipped = false, late = false) {
   } else if (cashbackFor(e) > 0 && !(e.balance > 0)) {
     bits.push(`<span>${e.cashback}% cash back</span>`);
   } else if (HAS_BALANCE.includes(e.type) && e.balance != null) {
-    bits.push(`<span>${fmtWhole(e.balance)}${e.apr != null ? ` at ${e.apr}%` : ' balance'}</span>`);
+    bits.push(`<span>${fmtWhole(e.balance)}${e.apr != null ? ` at ${esc(e.apr)}%` : ' balance'}</span>`);
   } else if (e.type === 'savings') {
     bits.push(`<span>${e.balance > 0 ? `${fmtWhole(e.balance)}${e.apy > 0 ? ` at ${e.apy}% APY` : ''}` : 'Savings'}</span>`);
   } else if (isYearly(e)) {
@@ -893,7 +910,7 @@ function renderList(s) {
 
 // Toggle paid for the month being viewed. In the current month this also updates the balance:
 // a card or loan goes down by the payment minus a month of interest; savings go up.
-function togglePaid(id, { announce = false } = {}) {
+function togglePaid(id) {
   const e = state.expenses.find((x) => x.id === id);
   if (!e) return;
   const before = JSON.stringify(state);
@@ -920,18 +937,17 @@ function togglePaid(id, { announce = false } = {}) {
   }
   save();
   render();
-  if (announce || balance != null) {
-    const [, done] = doneWord(e);
-    const what = map[id] ? `${e.name} marked ${done}` : `${e.name} marked not ${done}`;
-    toast(`${what}${balance != null ? `. Balance ${fmt(balance)}` : ''}`, {
-      label: 'Undo',
-      run: () => {
-        state = normalize(JSON.parse(before));
-        save();
-        render();
-      },
-    });
-  }
+  // Always shown, so an Undo left over from an earlier change cannot take this one back too.
+  const [, done] = doneWord(e);
+  const what = map[id] ? `${e.name} marked ${done}` : `${e.name} marked not ${done}`;
+  toast(`${what}${balance != null ? `. Balance ${fmt(balance)}` : ''}`, {
+    label: 'Undo',
+    run: () => {
+      state = normalize(JSON.parse(before));
+      save();
+      render();
+    },
+  });
 }
 
 function removeExpense(id) {
@@ -979,7 +995,7 @@ const swipedOnce = () => { try { return localStorage.getItem('funds:swiped') ===
 const markSwiped = () => { try { localStorage.setItem('funds:swiped', '1'); } catch { /* private mode */ } };
 
 enableSwipe($('#list'), {
-  onRight: (id) => { markSwiped(); togglePaid(id, { announce: true }); },
+  onRight: (id) => { markSwiped(); togglePaid(id); },
   onEdit: (id) => { markSwiped(); openExpense(id); },
   onRemove: (id) => { markSwiped(); removeExpense(id); },
 });
@@ -1253,7 +1269,8 @@ function openPad(kind, opts = {}) {
     $('#padTitle').textContent = `Paycheck, ${shortDate(opts.date)}`;
     const had = state.paychecks[opts.date];
     const est = (monthSummary(state, periodOf(state, opts.date)).budget.pay?.checks || []).find((c) => c.date === opts.date);
-    pad.set(had != null ? Number(had) : est && est.estimate ? est.amount : 0);
+    // The first digit typed starts a new amount instead of adding to the one shown.
+    pad.set(had != null ? Number(had) : est && est.estimate ? est.amount : 0, { replace: true });
   } else if (isBuy) {
     const p = opts.id ? state.purchases.find((x) => x.id === opts.id) : null;
     $('#padTitle').textContent = p ? 'Edit purchase' : 'Log purchase';
@@ -1263,7 +1280,7 @@ function openPad(kind, opts = {}) {
     $('#padNote').value = p ? p.note || '' : '';
     $('#padNote').placeholder = 'Note (optional), like Trader Joe\'s';
     $('#padDate').value = p ? p.date : defaultBuyDate();
-    pad.set(p ? p.amount : 0);
+    pad.set(p ? p.amount : 0, { replace: true });
   } else {
     document.querySelector(`input[name="padSign"][value="${opts.sign === 'sub' ? 'sub' : 'add'}"]`).checked = true;
     $('#padNote').value = '';
@@ -1323,6 +1340,10 @@ $('#padSave').addEventListener('click', () => {
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       $('#padError').textContent = 'Pick the day you worked.';
+      return;
+    }
+    if (date > todayISO()) {
+      $('#padError').textContent = 'That day has not happened yet.';
       return;
     }
     closeDialog(padDialog);
@@ -1553,6 +1574,14 @@ expenseForm.addEventListener('submit', (ev) => {
   // before payday is next calendar month's.
   if (!existing) e.start = billMonth(state, e, view);
   const bm = billMonth(state, e, view);
+  // A due day moved across payday changes which calendar month this budget month's payment is in.
+  // Everything saved by month moves with it, so the bill stays in the same budget months.
+  const moved = existing ? monthDiff(billMonth(state, existing, view), bm) : 0;
+  if (moved) {
+    e.start = addMonths(e.start, moved);
+    if (e.end) e.end = addMonths(e.end, moved);
+    if (e.skip) e.skip = e.skip.map((k) => addMonths(k, moved));
+  }
 
   if (HAS_BALANCE.includes(type) || type === 'savings' || type === 'roth') {
     const balance = parseNumber(f.balance.value);
@@ -1632,6 +1661,11 @@ expenseForm.addEventListener('submit', (ev) => {
   }
 
   if (existing) {
+    if (moved) {
+      const marks = Object.entries(state.paid).filter(([, map]) => map[e.id]).map(([k, map]) => [k, map[e.id]]);
+      for (const [k] of marks) delete state.paid[k][e.id];
+      for (const [k, mark] of marks) (state.paid[addMonths(k, moved)] ||= {})[e.id] = mark;
+    }
     state.expenses = state.expenses.map((x) => (x.id === e.id ? e : x));
   } else {
     state.expenses.push(e);
@@ -1711,7 +1745,10 @@ function renderLeftoverCard() {
   const now = nowMonth();
   const prev = addMonths(now, -1);
   const ps = view === now ? monthSummary(state, prev) : null;
-  const show = !!ps && !ps.rollover && !!ps.budget.from && Math.abs(ps.leftover) >= 0.01;
+  // With a pay schedule, a month before Funds was in use still has an estimated budget.
+  // Only a month with a bill, a purchase or an entered paycheck has a leftover to ask about.
+  const used = !!ps && (ps.items.length > 0 || ps.purchases.length > 0 || !ps.budget.pay || ps.budget.pay.checks.some((c) => c.entered));
+  const show = used && !ps.rollover && !!ps.budget.from && Math.abs(ps.leftover) >= 0.01;
   card.hidden = !show;
   if (!show) return;
   const L = ps.leftover;
@@ -3122,6 +3159,11 @@ async function startScanner() {
   try {
     const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
     scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    // Receive was closed while the camera permission was being asked for.
+    if (!receiveDialog.open) {
+      stopScanner();
+      return false;
+    }
     const video = $('#scanVideo');
     video.srcObject = scanStream;
     await video.play();
@@ -3282,7 +3324,10 @@ for (const d of [expenseDialog, budgetDialog, leftoverDialog, padDialog, catDial
     if (ev.target === d || ev.target.closest('[data-close]')) closeDialog(d);
   });
   // A toast showing in a sheet that closes moves back out, so its Undo stays in reach.
-  d.addEventListener('close', () => { if (d.contains($('#toast'))) placeToast(); });
+  d.addEventListener('close', () => {
+    if (d.contains($('#toast'))) placeToast();
+    if (nowMonth() !== seenNow) render();
+  });
 }
 
 // Keep multiple open tabs in sync.
