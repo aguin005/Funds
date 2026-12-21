@@ -75,13 +75,14 @@ export function enableSwipe(list, { onRight, onEdit, onRemove }) {
     if (!swiping) return;
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 350);
-    const id = li.dataset.id;
+    // A row's month is set only when it belongs to another month than the one being viewed.
+    const { id, month } = li.dataset;
     if (x > 80) {
       close(li);
-      onRight(id);
+      onRight(id, month);
     } else if (x < -width * 0.55) {
       setX(row, -width, true);
-      setTimeout(() => onRemove(id), 200);
+      setTimeout(() => onRemove(id, month), 200);
     } else if (x < -60) {
       setX(row, -REVEAL, true);
       open = li;
@@ -110,7 +111,7 @@ export function enableSwipe(list, { onRight, onEdit, onRemove }) {
       const li = btn.closest('.item');
       close(li);
       if (btn.dataset.swipeAct === 'edit') onEdit(li.dataset.id);
-      else onRemove(li.dataset.id);
+      else onRemove(li.dataset.id, li.dataset.month);
       return;
     }
     if (open) {
