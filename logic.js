@@ -198,8 +198,10 @@ export function budgetStartDay(state) {
 
 function startOf(state, m) {
   const S = budgetStartDay(state);
-  if (S === 1) return `${m}-01`;
-  return shiftForWeekend(`${m}-${pad2(Math.min(S, daysInMonth(m)))}`, state.paySchedule.weekend);
+  const p = state && state.paySchedule;
+  // A payday on the 1st still moves for weekends, so only skip this without a payday start.
+  if (!p || !p.startBudget || !fixedDays(p)) return `${m}-01`;
+  return shiftForWeekend(`${m}-${pad2(Math.min(S, daysInMonth(m)))}`, p.weekend);
 }
 
 // The dates budget month m covers: from its first payday to the day before next month's.
@@ -240,6 +242,17 @@ export function dueDate(state, e, m) {
 
 // Whether a bill in budget month m is marked paid. Paid marks are saved under the bill's own month.
 export const isPaidIn = (state, e, m) => !!(state.paid && state.paid[billMonth(state, e, m)] || {})[e.id];
+
+// Bills that come due during budget month m but belong to the budget month next to it. A payday
+// moved for a weekend leaves a few: paid on Fri, Jan 8 instead of the 9th, a bill due on the 8th
+// is still December's to pay, yet January has already started. Each is { e, due, month }.
+export function crossingBills(state, m) {
+  const r = periodRange(state, m);
+  return [addMonths(m, -1), addMonths(m, 1)].flatMap((month) => (state.expenses || [])
+    .filter((e) => e.dueDay && isActive(e, billMonth(state, e, month)))
+    .map((e) => ({ e, due: dueDate(state, e, month), month }))
+    .filter(({ due }) => due >= r.start && due <= r.end));
+}
 
 // Payday dates that land in budget month m, moved for weekends when set.
 export function paydayDates(state, m, schedule = state && state.paySchedule) {
@@ -965,19 +978,21 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
   if (m === current) {
     const t = isoDate(today);
     // Roth contributions are optional, so they are never flagged as due or overdue.
-    const unpaid = s.items.filter((e) => !s.paidMap[e.id] && e.dueDay && !OPTIONAL.includes(e.type));
-    const dueOn = (e) => dueDate(state, e, m);
-    const overdue = unpaid.filter((e) => dueOn(e) < t);
-    const soon = unpaid.filter((e) => dueOn(e) >= t && daysBetween(t, dueOn(e)) <= 7).sort((a, b) => dueOn(a).localeCompare(dueOn(b)));
+    const unpaid = [
+      ...s.items.filter((e) => !s.paidMap[e.id] && e.dueDay).map((e) => ({ e, due: dueDate(state, e, m) })),
+      ...crossingBills(state, m).filter((x) => !isPaidIn(state, x.e, x.month)),
+    ].filter(({ e }) => !OPTIONAL.includes(e.type));
+    const overdue = unpaid.filter((x) => x.due < t).map((x) => x.e);
+    const soon = unpaid.filter((x) => x.due >= t && daysBetween(t, x.due) <= 7).sort((a, b) => a.due.localeCompare(b.due));
     if (overdue.length) {
       add('alert', overdue.length === 1 ? `${overdue[0].name} may be overdue` : `${overdue.length} payments may be overdue`, `${names(overdue)} ${overdue.length === 1 ? 'was' : 'were'} due earlier this month. Mark ${overdue.length === 1 ? 'it' : 'them'} paid if you already paid, otherwise pay as soon as you can to avoid late fees.`);
     }
     if (soon.length) {
-      const onDay = (e) => (budgetStartDay(state) > 1
-        ? new Date(utcOf(dueOn(e))).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
-        : `the ${ordinal(Number(dueOn(e).slice(8)))}`);
-      const list = soon.map((e) => `${e.name} on ${onDay(e)}`).join(', ');
-      add('warn', `${fmt(sum(soon))} due in the next 7 days`, `${list}.`);
+      const onDay = (due) => (budgetStartDay(state) > 1
+        ? new Date(utcOf(due)).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+        : `the ${ordinal(Number(due.slice(8)))}`);
+      const list = soon.map((x) => `${x.e.name} on ${onDay(x.due)}`).join(', ');
+      add('warn', `${fmt(sum(soon.map((x) => x.e)))} due in the next 7 days`, `${list}.`);
     }
   } else if (monthDiff(m, current) > 0) {
     const unpaid = s.items.filter((e) => !s.paidMap[e.id]);
