@@ -37,7 +37,7 @@ One big number shows your budget minus your bills and spending, and right under 
 ### A budget that runs from payday to payday
 Tell Funds when you get paid: weekly, every 2 weeks, twice a month or monthly. If you are paid monthly or twice a month, each budget month starts on payday instead of the 1st. Paid on the 9th? December's budget runs from Dec 9 up to your January payday, and a bill due on the 3rd comes out of the paycheck before it, since that is the money that pays it.
 
-- **Weekend paydays.** When the 9th lands on a weekend, choose whether your pay arrives the Friday before or the Monday after, and the budget month moves with it.
+- **Weekend paydays.** When the 9th lands on a weekend, choose whether your pay arrives the Friday before or the Monday after, and the budget month moves with it. A bill that comes due around the moved payday stays on Home and in Bills that month until you mark it paid, with a note of whose budget it is in.
 - **Pay that changes.** On payday, Funds asks how much you got and makes that the month's budget. Until you answer, it uses your last paycheck as an estimate. Tap **Same** if nothing changed.
 - **Paid weekly or every 2 weeks?** Your budget months stay on the calendar, and each paycheck that lands in a month adds to its budget.
 
