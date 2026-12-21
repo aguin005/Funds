@@ -198,8 +198,10 @@ export function budgetStartDay(state) {
 
 function startOf(state, m) {
   const S = budgetStartDay(state);
-  if (S === 1) return `${m}-01`;
-  return shiftForWeekend(`${m}-${pad2(Math.min(S, daysInMonth(m)))}`, state.paySchedule.weekend);
+  const p = state && state.paySchedule;
+  // A payday on the 1st still moves for weekends, so only skip this without a payday start.
+  if (!p || !p.startBudget || !fixedDays(p)) return `${m}-01`;
+  return shiftForWeekend(`${m}-${pad2(Math.min(S, daysInMonth(m)))}`, p.weekend);
 }
 
 // The dates budget month m covers: from its first payday to the day before next month's.
