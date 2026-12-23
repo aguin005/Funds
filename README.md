@@ -78,8 +78,16 @@ With your pay schedule set, see which bills each paycheck covers and what is lef
 ### Goals that track themselves
 Save toward an emergency fund, a trip or anything else. Link a goal to a savings account and it follows the balance, along with the monthly amount needed to reach it by your date.
 
+### A forecast for payday
+Once you have logged purchases for two weeks, Insights shows about how much will be left on payday, or how short you will be. It takes out every bill still due, then counts everyday spending at your pace over the last four weeks. If the money runs out early, it says around which day, and what to keep to a day to make it. A one-time buy, like a new TV, lowers what is left and stays out of the pace.
+
 ### Advice that fits your numbers
 Personal recommendations on what to pay first, high interest, credit utilization, pay later plans, subscriptions, emergency fund coverage, your Roth IRA room, and whether your cash back covers the interest you pay.
+
+- **Looks ahead to your next paycheck.** With hours tracking on, it tells you when the next one looks smaller or bigger than the last, and how many hours of work next month's bills take. It also warns you when those bills are more than your pay.
+- **Most important first.** Late and time-sensitive tips lead, then the ones with the most money at stake.
+- **A button for the next step.** Mark a bill paid, set a limit, or add spare money to a goal right from the tip. Money added to a goal comes out of this month's budget, and every change has an Undo.
+- **Hide what you do not need.** Tap the X on a tip. It comes back if things get worse, and **Show hidden** in Insights brings back all of them.
 
 ### Cash back and budget changes
 Earn 3% back on a card? Funds adds it to your budget. Got a bonus or a surprise bill? Tap **Budget** on Home, then **+ Add** or **− Subtract** to change this month's budget only.
@@ -182,7 +190,8 @@ Then open http://localhost:8000.
 | `index.html` | Page layout, tabs and sheets |
 | `styles.css` | Black and lime theme, responsive layout. Colors, font sizes, corner radii and shadows are named tokens at the top of the file |
 | `app.js` | UI, localStorage, import and export |
-| `logic.js` | Month math, payday-to-payday budget months, hours worked and time cards, spending, spending trends, leftover carry over, daily allowance, payoff math and the recommendation rules |
+| `logic.js` | Month math, payday-to-payday budget months, hours worked and time cards, spending, spending trends, leftover carry over, daily allowance, and payoff math |
+| `insights.js` | The payday forecast, the next paycheck outlook and the recommendation rules |
 | `plan.js` | Debt-free plan, net worth, paychecks, goals and balance updates |
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
 | `chart.js` | The line charts you can drag across |
@@ -203,10 +212,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=17` in `index.html`, `app.js`, `calendar.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 17 to 18:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=18` in `index.html`, `app.js`, `calendar.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 18 to 19:
 
 ```bash
-sed -i 's/?v=17/?v=18/g' index.html app.js calendar.js plan.js && sed -i "s/funds-v17/funds-v18/; s/const V = '17'/const V = '18'/" sw.js
+sed -i 's/?v=18/?v=19/g' index.html app.js calendar.js insights.js plan.js && sed -i "s/funds-v18/funds-v19/; s/const V = '18'/const V = '19'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

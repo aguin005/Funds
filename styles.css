@@ -268,8 +268,9 @@ button.stat-row:hover .row-title { color: var(--lime); }
 
 .recs { display: grid; }
 .rec {
+  position: relative;
   display: grid;
-  grid-template-columns: 28px 1fr;
+  grid-template-columns: 28px minmax(0, 1fr);
   gap: 14px;
   padding: 16px 0;
   border-bottom: 1px solid var(--line);
@@ -285,11 +286,16 @@ button.stat-row:hover .row-title { color: var(--lime); }
   color: var(--muted);
 }
 .rec-icon svg { width: 16px; height: 16px; stroke-width: 2.5; }
-.rec h3 { margin: 3px 0 4px; font-size: var(--fs-base); font-weight: 600; line-height: 1.3; }
+.rec h3 { margin: 3px 32px 4px 0; font-size: var(--fs-base); font-weight: 600; line-height: 1.3; text-wrap: balance; }
 .rec p { font-size: var(--fs-sm); color: var(--muted); }
 .rec.alert .rec-icon { background: var(--red-soft); color: var(--red); }
 .rec.warn .rec-icon,
 .rec.good .rec-icon { background: var(--lime-soft); color: var(--lime); }
+.rec-do { min-height: 40px; margin-top: 12px; padding: 7px 16px; }
+/* The tap area runs past the edge so the mark lines up with the text column. */
+.rec-hide { position: absolute; top: 10px; right: -12px; color: var(--faint); }
+.rec-hide svg { width: 16px; height: 16px; }
+.rec-empty { padding: 16px 0; color: var(--muted); }
 
 .text-btn {
   margin-top: 6px;
