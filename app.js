@@ -14,12 +14,13 @@ import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWo
 import { suggestNames, guessType } from './suggest.js?v=18';
 import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=18';
 import { encodeQR, byteCapacity } from './qr.js?v=18';
-import { createKeypad, padDisplay } from './keypad.js?v=18';
+import { createKeypad } from './keypad.js?v=18';
 import { enableSwipe } from './swipe.js?v=18';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
 const INCOMING_KEY = 'funds:incoming';
+const BUY_DATE_KEY = 'funds:buy-date';
 
 /* ---------- state ---------- */
 
@@ -1361,7 +1362,21 @@ const pad = createKeypad($('#keypad'), () => updatePad());
 let padMode = { kind: 'buy', id: null };
 let padCat = null;
 
+// The date of the last purchase logged, as { date, view, on }: the month that was showing and the
+// day it was logged. Logging several purchases from another day then starts on that day. It only
+// lasts for the day it was logged on, so tomorrow's first purchase starts on tomorrow.
+let lastBuy = null;
+try { lastBuy = JSON.parse(localStorage.getItem(BUY_DATE_KEY) || 'null'); } catch { /* private mode */ }
+
+function rememberBuyDate(date) {
+  lastBuy = { date, view, on: todayISO() };
+  try { localStorage.setItem(BUY_DATE_KEY, JSON.stringify(lastBuy)); } catch { /* private mode */ }
+}
+
 function defaultBuyDate() {
+  const last = isObj(lastBuy) && lastBuy.on === todayISO() && /^\d{4}-\d{2}-\d{2}$/.test(lastBuy.date) ? lastBuy : null;
+  // Moving to another month since then starts over, unless that is the month the date is in.
+  if (last && (last.view === view || periodOf(state, last.date) === view)) return last.date;
   if (view === nowMonth()) return todayISO();
   return periodRange(state, view).start;
 }
@@ -1370,10 +1385,27 @@ function renderPadCats() {
   $('#padCats').innerHTML = state.categories.map((c) => `<button type="button" role="radio" data-cat="${esc(c.id)}" aria-checked="${c.id === padCat}">${esc(c.name)}</button>`).join('');
 }
 
+// Decimals the currency has: 2 for dollars, none for yen.
+function moneyPlaces() {
+  try {
+    const f = new Intl.NumberFormat(undefined, { style: 'currency', currency: state.settings.currency });
+    return Math.min(2, f.resolvedOptions().maximumFractionDigits);
+  } catch {
+    return 2;
+  }
+}
+
+// A new purchase on another day stands out, with a way back to today.
+function syncBuyDate() {
+  const other = padMode.kind === 'buy' && !padMode.id && $('#padDate').value !== todayISO();
+  $('#padDate').classList.toggle('is-other-day', other);
+  $('#padToday').hidden = !other;
+}
+
 function updatePad() {
   const buf = pad.text();
   const amount = $('#padAmount');
-  amount.textContent = padMode.kind === 'hours' ? `${buf || '0'} h` : padDisplay(buf, state.settings.currency);
+  amount.textContent = padMode.kind === 'hours' ? `${buf || '0'} h` : realFmt(pad.value());
   amount.classList.toggle('is-empty', !buf);
   if (padMode.kind === 'hours') {
     const rate = Number(state.work?.rate) || 0;
@@ -1411,7 +1443,7 @@ function openPad(kind, opts = {}) {
     const had = state.paychecks[opts.date];
     const est = (monthSummary(state, periodOf(state, opts.date)).budget.pay?.checks || []).find((c) => c.date === opts.date);
     // The first digit typed starts a new amount instead of adding to the one shown.
-    pad.set(had != null ? Number(had) : est && est.estimate ? est.amount : 0, { replace: true });
+    pad.set(had != null ? Number(had) : est && est.estimate ? est.amount : 0, { replace: true, places: moneyPlaces() });
   } else if (isBuy) {
     const p = opts.id ? state.purchases.find((x) => x.id === opts.id) : null;
     $('#padTitle').textContent = p ? 'Edit purchase' : 'Log purchase';
@@ -1421,14 +1453,15 @@ function openPad(kind, opts = {}) {
     $('#padNote').value = p ? p.note || '' : '';
     $('#padNote').placeholder = 'Note (optional), like Trader Joe\'s';
     $('#padDate').value = p ? p.date : defaultBuyDate();
-    pad.set(p ? p.amount : 0, { replace: true });
+    pad.set(p ? p.amount : 0, { replace: true, places: moneyPlaces() });
   } else {
     document.querySelector(`input[name="padSign"][value="${opts.sign === 'sub' ? 'sub' : 'add'}"]`).checked = true;
     $('#padNote').value = '';
     $('#padNote').placeholder = 'Note (optional), like Bonus';
-    pad.set(0);
+    pad.set(0, { places: moneyPlaces() });
   }
   updatePad();
+  syncBuyDate();
   padDialog.showModal();
 }
 
@@ -1452,7 +1485,14 @@ function syncHoursPad() {
   pad.set(had || 0, { replace: true });
 }
 
-$('#padDate').addEventListener('change', () => { if (padMode.kind === 'hours') syncHoursPad(); });
+$('#padDate').addEventListener('change', () => {
+  if (padMode.kind === 'hours') syncHoursPad();
+  else syncBuyDate();
+});
+$('#padToday').addEventListener('click', () => {
+  $('#padDate').value = todayISO();
+  syncBuyDate();
+});
 
 // Typing on a keyboard works too, except while writing the note or picking a date.
 padDialog.addEventListener('keydown', (ev) => {
@@ -1517,7 +1557,9 @@ $('#padSave').addEventListener('click', () => {
   }
   const editing = padMode.id;
   closeDialog(padDialog);
-  const elsewhere = periodOf(state, date) !== view ? ` in ${monthLabel(periodOf(state, date))}` : '';
+  if (!editing) rememberBuyDate(date);
+  const elsewhere = periodOf(state, date) !== view ? ` in ${monthLabel(periodOf(state, date))}`
+    : date !== todayISO() ? ` on ${shortDate(date)}` : '';
   withUndo(editing ? 'Purchase saved' : `Logged ${fmt(amount)} for ${catName(padCat)}${elsewhere}`, () => {
     state.settings.lastCat = padCat;
     if (editing) {

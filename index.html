@@ -635,7 +635,7 @@
         <label><input type="radio" name="padSign" value="add" checked><span>+ Add</span></label>
         <label><input type="radio" name="padSign" value="sub"><span>&minus; Subtract</span></label>
       </div>
-      <p class="pad-amount" id="padAmount" aria-live="polite">$0</p>
+      <p class="pad-amount" id="padAmount" aria-live="polite">$0.00</p>
       <p class="pad-hint" id="padHint" hidden></p>
       <div class="cat-chips" id="padCats" role="radiogroup" aria-label="Category" hidden></div>
       <div class="pad-meta">
@@ -649,6 +649,7 @@
       <button class="btn primary block" id="padSave" type="button">Log</button>
       <div class="pad-links">
         <button class="text-btn danger" id="padDelete" type="button" hidden>Remove</button>
+        <button class="text-btn" id="padToday" type="button" hidden>Use today</button>
         <button class="text-btn" id="padToBill" type="button" hidden>Add a bill instead</button>
       </div>
     </div>

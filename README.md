@@ -58,7 +58,7 @@ Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills,
 Swipe a bill right to mark it paid. Card and loan balances drop by your payment, with a month of interest counted. Savings balances grow with each transfer and their APY. Swipe left to edit or remove. Marking paid and removing each come with a one-tap Undo.
 
 ### Log a purchase in two taps
-A big keypad and category chips make logging lunch or gas fast. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over. A category past its limit says by how much, like "$30.00 over".
+A big keypad and category chips make logging lunch or gas fast. The cents fill in on their own, so typing 1850 is $18.50. Catching up on another day? Funds keeps the date you picked for the rest of the day, with **Use today** to go back. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over. A category past its limit says by how much, like "$30.00 over".
 
 ### Roll leftover money forward
 When a month ends, Funds asks what to do with what is left: carry it into the new month, add it to a savings goal, or leave it where it is. Went over budget? Carry the difference forward so the new month covers it. Turn on **Carry over** in Settings and it happens on its own every month.
