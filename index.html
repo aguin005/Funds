@@ -24,7 +24,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=17">
+  <link rel="stylesheet" href="styles.css?v=18">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -58,7 +58,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=17"></script>
+  <script type="module" src="app.js?v=18"></script>
 </head>
 <body>
   <div class="boot-error" id="bootError" role="alert" hidden>
@@ -200,7 +200,7 @@
           <ul class="next-list" id="upNext"></ul>
         </section>
 
-        <section aria-labelledby="homeRecsTitle">
+        <section id="homeRecsSection" aria-labelledby="homeRecsTitle">
           <h2 class="section-title small-title" id="homeRecsTitle">For you</h2>
           <ul class="recs" id="homeRecs"></ul>
           <button class="text-btn" id="homeRecsMore" type="button">See all in Insights</button>
@@ -267,9 +267,19 @@
     <!-- Insights -->
     <section class="screen" id="screen-insights" data-screen="insights" aria-label="Insights" hidden>
       <div class="col">
+        <section id="forecastSection" aria-labelledby="forecastTitle" hidden>
+          <h2 class="section-title" id="forecastTitle">Payday forecast</h2>
+          <div class="plan-head">
+            <p class="plan-big" id="forecastBig"></p>
+            <p class="delta" id="forecastDelta"></p>
+            <p class="plan-sub" id="forecastSub"></p>
+          </div>
+        </section>
+
         <section aria-labelledby="recsTitle">
           <h2 class="section-title" id="recsTitle">Recommendations</h2>
           <ul class="recs" id="recs"></ul>
+          <button class="text-btn" id="recsHidden" type="button" hidden>Show hidden</button>
         </section>
 
         <section id="worthSection" aria-labelledby="worthTitle">
@@ -625,7 +635,7 @@
         <label><input type="radio" name="padSign" value="add" checked><span>+ Add</span></label>
         <label><input type="radio" name="padSign" value="sub"><span>&minus; Subtract</span></label>
       </div>
-      <p class="pad-amount" id="padAmount" aria-live="polite">$0</p>
+      <p class="pad-amount" id="padAmount" aria-live="polite">$0.00</p>
       <p class="pad-hint" id="padHint" hidden></p>
       <div class="cat-chips" id="padCats" role="radiogroup" aria-label="Category" hidden></div>
       <div class="pad-meta">
@@ -639,6 +649,7 @@
       <button class="btn primary block" id="padSave" type="button">Log</button>
       <div class="pad-links">
         <button class="text-btn danger" id="padDelete" type="button" hidden>Remove</button>
+        <button class="text-btn" id="padToday" type="button" hidden>Use today</button>
         <button class="text-btn" id="padToBill" type="button" hidden>Add a bill instead</button>
       </div>
     </div>
