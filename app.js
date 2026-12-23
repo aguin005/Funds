@@ -1,24 +1,26 @@
 import {
   TYPES, HAS_BALANCE, monthKey, addMonths, monthDiff, monthLabel, ordinal,
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
-  moneyFormatter, buildRecommendations, SORTS, sortExpenses, rothYear, rothLimit,
+  moneyFormatter, SORTS, sortExpenses, rothYear, rothLimit,
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=17';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=17';
-import { renderChart } from './chart.js?v=17';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=17';
-import { suggestNames, guessType } from './suggest.js?v=17';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=17';
-import { encodeQR, byteCapacity } from './qr.js?v=17';
-import { createKeypad, padDisplay } from './keypad.js?v=17';
-import { enableSwipe } from './swipe.js?v=17';
+} from './logic.js?v=18';
+import { buildRecommendations, budgetForecast } from './insights.js?v=18';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=18';
+import { renderChart } from './chart.js?v=18';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=18';
+import { suggestNames, guessType } from './suggest.js?v=18';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=18';
+import { encodeQR, byteCapacity } from './qr.js?v=18';
+import { createKeypad } from './keypad.js?v=18';
+import { enableSwipe } from './swipe.js?v=18';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
 const INCOMING_KEY = 'funds:incoming';
+const BUY_DATE_KEY = 'funds:buy-date';
 
 /* ---------- state ---------- */
 
@@ -58,6 +60,8 @@ const blank = () => ({
     rolloverFrom: null,
     // Set once the "When do you get paid?" card on Home is answered or put off.
     payAsked: false,
+    // Tips hidden from Insights and Home: each tip's id, with the budget month it was hidden in.
+    hiddenTips: {},
   },
 });
 
@@ -90,7 +94,11 @@ function normalize(d) {
         .filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && Number(v) > 0 && Number(v) <= 24)
         .map(([k, v]) => [k, Number(v)]))
       : {},
-    settings: { ...b.settings, ...(isObj(d.settings) ? d.settings : {}) },
+    settings: {
+      ...b.settings,
+      ...(isObj(d.settings) ? d.settings : {}),
+      hiddenTips: isObj(d.settings?.hiddenTips) ? d.settings.hiddenTips : {},
+    },
   };
 }
 
@@ -262,6 +270,7 @@ const ICONS = {
   down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>',
   chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   bag: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0"/></svg>',
 };
 const REC_ICON = { alert: ICONS.alert, warn: ICONS.alert, tip: ICONS.tip, good: ICONS.check };
@@ -697,7 +706,8 @@ function render() {
   safely('hours', renderHoursHome);
   if (hoursDialog.open) safely('time card', renderHoursSheet);
   safely('up next', () => renderUpNext(s));
-  safely('recommendations', () => renderRecs());
+  safely('forecast', renderForecast);
+  safely('recommendations', renderRecs);
   safely('bills', () => renderList(s));
   safely('spending', () => renderSpending(s));
   safely('plan', renderPlan);
@@ -709,23 +719,117 @@ function render() {
   safely('settings', renderSettings);
 }
 
+// The last tips drawn, by id, so a tap on one can find what its button does.
+let tips = new Map();
+
 function recHTML(r) {
   return `
-    <li class="rec ${r.level}">
+    <li class="rec ${r.level}" data-tip="${esc(r.id)}">
       <span class="rec-icon">${REC_ICON[r.level]}</span>
-      <div><h3>${esc(r.title)}</h3><p>${esc(r.body)}</p></div>
+      <div>
+        <h3>${esc(r.title)}</h3>
+        <p>${esc(r.body)}</p>
+        ${r.action ? `<button class="btn small rec-do" type="button" data-tip-do aria-label="${esc(`${r.action.label}: ${r.title}`)}">${esc(r.action.label)}</button>` : ''}
+      </div>
+      <button class="icon-btn rec-hide" type="button" data-tip-hide aria-label="${esc(`Hide: ${r.title}`)}">${ICONS.close}</button>
     </li>`;
 }
 
+// Where the month is heading, once there are enough purchases to go on. Only for the current month.
+function renderForecast() {
+  const f = budgetForecast(state, view);
+  $('#forecastSection').hidden = !f;
+  if (!f) return;
+  const until = f.payday ? shortDate(f.payday) : `the end of ${monthName(view)}`;
+  const pace = f.paceDays === 28 ? 'the last 4 weeks' : `the last ${f.paceDays} days`;
+  const usual = `At about ${dayAmount(f.perDay)} a day, your pace over ${pace}`;
+  const away = f.runsOut ? daysBetween(f.runsOut, f.payday || addDays(f.end, 1)) : 0;
+  $('#forecastTitle').textContent = f.payday ? 'Payday forecast' : 'Month forecast';
+  $('#forecastBig').textContent = f.left < 0 ? `About ${fmtWhole(Math.ceil(-f.left))} short` : `About ${fmtWhole(Math.floor(f.left))} left`;
+  const delta = $('#forecastDelta');
+  delta.className = `delta ${f.left < 0 ? 'down' : 'up'}`;
+  let sub;
+  if (f.left >= 0) {
+    delta.textContent = f.payday ? `On track for payday, ${longDate(f.payday)}` : `On track for the end of ${monthName(view)}`;
+    sub = `${usual}. Every bill due by then is already set aside.`;
+  } else if (f.runsOut) {
+    delta.textContent = `Runs out around ${shortDate(f.runsOut)}, ${away} day${away === 1 ? '' : 's'} before ${f.payday ? 'payday' : 'the month ends'}`;
+    sub = `${usual}. Keep it to ${dayAmount(f.keepTo)} a day to make it to ${until}.`;
+  } else {
+    delta.textContent = f.have < 0 ? `Already ${fmt(-f.have)} over budget` : 'Nothing left after bills';
+    sub = `Counts about ${dayAmount(f.perDay)} a day until ${until}, your pace over ${pace}.`;
+  }
+  if (f.big.length) {
+    sub += ` Leaves out ${f.big.length === 1 ? 'a one-time buy' : `${f.big.length} one-time buys`}: ${f.big.map((p) => `${p.note || catName(p.cat)}, ${fmt(p.amount)}`).join('; ')}.`;
+  }
+  $('#forecastSub').textContent = sub;
+}
+
 function renderRecs() {
-  const recs = buildRecommendations(state, view, new Date(), { fmt });
-  $('#recs').innerHTML = recs.map(recHTML).join('');
+  const all = buildRecommendations(state, view, new Date(), { fmt, whole: fmtWhole });
+  const off = state.settings.hiddenTips;
+  const recs = all.filter((r) => !off[r.id]);
+  tips = new Map(recs.map((r) => [r.id, r]));
+  // The forecast at the top of Insights already says it, so its tip only shows on Home.
+  const listed = recs.filter((r) => !r.id.startsWith('forecast:'));
+  $('#recs').innerHTML = listed.map(recHTML).join('')
+    || '<li class="rec-empty">Nothing needs your attention right now.</li>';
+  const hiddenNow = all.length - recs.length;
+  $('#recsHidden').hidden = !hiddenNow;
+  $('#recsHidden').textContent = `Show ${hiddenNow} hidden`;
   // Home shows the most urgent three; the rest are in Insights.
+  $('#homeRecsSection').hidden = !recs.length;
   $('#homeRecs').innerHTML = recs.slice(0, 3).map(recHTML).join('');
   const more = $('#homeRecsMore');
   more.hidden = recs.length <= 3;
   more.textContent = `See all ${recs.length} in Insights`;
 }
+
+// Hide a tip. Tips about one month are gone after it, so old ones are cleared out here.
+function hideTip(id) {
+  withUndo('Tip hidden. Insights can show it again', () => {
+    const now = nowMonth();
+    const keep = Object.entries(state.settings.hiddenTips).filter(([k]) => {
+      const m = /@(\d{4}-\d{2})$/.exec(k);
+      return !m || monthDiff(m[1], now) <= 0;
+    });
+    state.settings.hiddenTips = { ...Object.fromEntries(keep), [id]: now };
+  });
+}
+
+// What each tip's button does.
+const TIP_DO = {
+  budget: () => openBudget(),
+  bills: () => showTab('expenses', { sub: 'bills' }),
+  spending: () => showTab('expenses', { sub: 'spending' }),
+  plan: () => {
+    showTab('insights');
+    $('#planSection').scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  },
+  bill: (a) => openExpense(a.id),
+  type: (a) => openType(a.type),
+  category: (a) => openCategory(a.id, a.limit),
+  paid: (a) => payBills(a.bills),
+  goal: (a) => addToGoal(a.id, a.amount),
+  'new-goal': () => openGoal(),
+  hours: (a) => openHours(a.date),
+  month: (a) => { view = a.month; render(); showTab('expenses', { sub: 'bills' }); },
+  calendar: () => openCalendar(),
+  backup: () => exportBackup(),
+};
+
+function onTipTap(ev) {
+  const li = ev.target.closest('[data-tip]');
+  const tip = li && tips.get(li.dataset.tip);
+  if (!tip) return;
+  if (ev.target.closest('[data-tip-hide]')) hideTip(tip.id);
+  else if (ev.target.closest('[data-tip-do]')) TIP_DO[tip.action.do](tip.action);
+}
+$('#recs').addEventListener('click', onTipTap);
+$('#homeRecs').addEventListener('click', onTipTap);
+$('#recsHidden').addEventListener('click', () => {
+  withUndo('Showing every tip', () => { state.settings.hiddenTips = {}; });
+});
 
 /* ---------- bill rows ---------- */
 
@@ -932,9 +1036,30 @@ function renderList(s) {
   $('#list').innerHTML = [...counted, ...notCounted, ...yearly].join('');
 }
 
-// Toggle paid for the month being viewed. In the current month this also updates the balance:
-// a card or loan goes down by the payment minus a month of interest; savings go up.
-// `month` is the bill's budget month, when it is not the one being viewed.
+// Mark a bill paid for budget month `month`. While looking at the current month this also updates
+// its balance: a card or loan goes down by the payment minus a month of interest; savings go up.
+// Returns the new balance, or null when it did not change.
+function markPaid(e, month) {
+  const next = view === nowMonth() ? balanceAfterPaid(e) : null;
+  (state.paid[billMonth(state, e, month)] ||= {})[e.id] = next != null ? { delta: round2(next - Number(e.balance)) } : true;
+  if (next != null) e.balance = next;
+  return next;
+}
+
+// Mark every bill in a tip paid at once: [{ id, month }].
+function payBills(bills) {
+  const list = bills
+    .map((b) => ({ e: state.expenses.find((x) => x.id === b.id), month: b.month }))
+    .filter((x) => x.e && !isPaidIn(state, x.e, x.month));
+  if (!list.length) return;
+  if (list.length === 1) {
+    togglePaid(list[0].e.id, list[0].month);
+    return;
+  }
+  withUndo(`${list.length} bills marked paid`, () => list.forEach((x) => markPaid(x.e, x.month)));
+}
+
+// Toggle paid for a bill. `month` is its budget month, when it is not the one being viewed.
 function togglePaid(id, month = view) {
   const e = state.expenses.find((x) => x.id === id);
   if (!e) return;
@@ -949,16 +1074,7 @@ function togglePaid(id, month = view) {
     }
     delete map[id];
   } else {
-    let rec = true;
-    if (view === nowMonth()) {
-      const next = balanceAfterPaid(e);
-      if (next != null) {
-        rec = { delta: round2(next - Number(e.balance)) };
-        e.balance = next;
-        balance = next;
-      }
-    }
-    map[id] = rec;
+    balance = markPaid(e, month);
   }
   save();
   render();
@@ -1163,14 +1279,15 @@ const catDialog = $('#catDialog');
 const catForm = $('#catForm');
 let editingCat = null;
 
-function openCategory(id = null) {
+// `suggest` fills in a limit to start from when the category has none yet.
+function openCategory(id = null, suggest = null) {
   editingCat = id;
   const c = id ? catOf(id) : null;
   catForm.reset();
   $('#catError').textContent = '';
   $('#catTitle').textContent = c ? c.name : 'New category';
   catForm.elements.name.value = c ? c.name : '';
-  catForm.elements.limit.value = c?.limit ?? '';
+  catForm.elements.limit.value = c?.limit ?? suggest ?? '';
   $('#catDelete').hidden = !c || state.categories.length <= 1;
   const buys = c ? monthSummary(state, view).purchases.filter((p) => (catOf(p.cat) ? p.cat : 'other') === c.id) : [];
   $('#catDetail').textContent = c
@@ -1245,7 +1362,21 @@ const pad = createKeypad($('#keypad'), () => updatePad());
 let padMode = { kind: 'buy', id: null };
 let padCat = null;
 
+// The date of the last purchase logged, as { date, view, on }: the month that was showing and the
+// day it was logged. Logging several purchases from another day then starts on that day. It only
+// lasts for the day it was logged on, so tomorrow's first purchase starts on tomorrow.
+let lastBuy = null;
+try { lastBuy = JSON.parse(localStorage.getItem(BUY_DATE_KEY) || 'null'); } catch { /* private mode */ }
+
+function rememberBuyDate(date) {
+  lastBuy = { date, view, on: todayISO() };
+  try { localStorage.setItem(BUY_DATE_KEY, JSON.stringify(lastBuy)); } catch { /* private mode */ }
+}
+
 function defaultBuyDate() {
+  const last = isObj(lastBuy) && lastBuy.on === todayISO() && /^\d{4}-\d{2}-\d{2}$/.test(lastBuy.date) ? lastBuy : null;
+  // Moving to another month since then starts over, unless that is the month the date is in.
+  if (last && (last.view === view || periodOf(state, last.date) === view)) return last.date;
   if (view === nowMonth()) return todayISO();
   return periodRange(state, view).start;
 }
@@ -1254,10 +1385,27 @@ function renderPadCats() {
   $('#padCats').innerHTML = state.categories.map((c) => `<button type="button" role="radio" data-cat="${esc(c.id)}" aria-checked="${c.id === padCat}">${esc(c.name)}</button>`).join('');
 }
 
+// Decimals the currency has: 2 for dollars, none for yen.
+function moneyPlaces() {
+  try {
+    const f = new Intl.NumberFormat(undefined, { style: 'currency', currency: state.settings.currency });
+    return Math.min(2, f.resolvedOptions().maximumFractionDigits);
+  } catch {
+    return 2;
+  }
+}
+
+// A new purchase on another day stands out, with a way back to today.
+function syncBuyDate() {
+  const other = padMode.kind === 'buy' && !padMode.id && $('#padDate').value !== todayISO();
+  $('#padDate').classList.toggle('is-other-day', other);
+  $('#padToday').hidden = !other;
+}
+
 function updatePad() {
   const buf = pad.text();
   const amount = $('#padAmount');
-  amount.textContent = padMode.kind === 'hours' ? `${buf || '0'} h` : padDisplay(buf, state.settings.currency);
+  amount.textContent = padMode.kind === 'hours' ? `${buf || '0'} h` : realFmt(pad.value());
   amount.classList.toggle('is-empty', !buf);
   if (padMode.kind === 'hours') {
     const rate = Number(state.work?.rate) || 0;
@@ -1295,7 +1443,7 @@ function openPad(kind, opts = {}) {
     const had = state.paychecks[opts.date];
     const est = (monthSummary(state, periodOf(state, opts.date)).budget.pay?.checks || []).find((c) => c.date === opts.date);
     // The first digit typed starts a new amount instead of adding to the one shown.
-    pad.set(had != null ? Number(had) : est && est.estimate ? est.amount : 0, { replace: true });
+    pad.set(had != null ? Number(had) : est && est.estimate ? est.amount : 0, { replace: true, places: moneyPlaces() });
   } else if (isBuy) {
     const p = opts.id ? state.purchases.find((x) => x.id === opts.id) : null;
     $('#padTitle').textContent = p ? 'Edit purchase' : 'Log purchase';
@@ -1305,14 +1453,15 @@ function openPad(kind, opts = {}) {
     $('#padNote').value = p ? p.note || '' : '';
     $('#padNote').placeholder = 'Note (optional), like Trader Joe\'s';
     $('#padDate').value = p ? p.date : defaultBuyDate();
-    pad.set(p ? p.amount : 0, { replace: true });
+    pad.set(p ? p.amount : 0, { replace: true, places: moneyPlaces() });
   } else {
     document.querySelector(`input[name="padSign"][value="${opts.sign === 'sub' ? 'sub' : 'add'}"]`).checked = true;
     $('#padNote').value = '';
     $('#padNote').placeholder = 'Note (optional), like Bonus';
-    pad.set(0);
+    pad.set(0, { places: moneyPlaces() });
   }
   updatePad();
+  syncBuyDate();
   padDialog.showModal();
 }
 
@@ -1336,7 +1485,14 @@ function syncHoursPad() {
   pad.set(had || 0, { replace: true });
 }
 
-$('#padDate').addEventListener('change', () => { if (padMode.kind === 'hours') syncHoursPad(); });
+$('#padDate').addEventListener('change', () => {
+  if (padMode.kind === 'hours') syncHoursPad();
+  else syncBuyDate();
+});
+$('#padToday').addEventListener('click', () => {
+  $('#padDate').value = todayISO();
+  syncBuyDate();
+});
 
 // Typing on a keyboard works too, except while writing the note or picking a date.
 padDialog.addEventListener('keydown', (ev) => {
@@ -1401,7 +1557,9 @@ $('#padSave').addEventListener('click', () => {
   }
   const editing = padMode.id;
   closeDialog(padDialog);
-  const elsewhere = periodOf(state, date) !== view ? ` in ${monthLabel(periodOf(state, date))}` : '';
+  if (!editing) rememberBuyDate(date);
+  const elsewhere = periodOf(state, date) !== view ? ` in ${monthLabel(periodOf(state, date))}`
+    : date !== todayISO() ? ` on ${shortDate(date)}` : '';
   withUndo(editing ? 'Purchase saved' : `Logged ${fmt(amount)} for ${catName(padCat)}${elsewhere}`, () => {
     state.settings.lastCat = padCat;
     if (editing) {
@@ -1857,6 +2015,24 @@ function reverseRollover(r) {
   if (g && !g.savingsId) g.saved = round2(Math.max(0, (Number(g.saved) || 0) - r.amount));
 }
 
+// Add money to a goal, or to the savings account it follows. Returns that account's id, or null.
+function putInGoal(g, amount) {
+  const acct = g.savingsId ? state.expenses.find((e) => e.id === g.savingsId && e.type === 'savings') : null;
+  if (acct) acct.balance = round2((Number(acct.balance) || 0) + amount);
+  else g.saved = round2((Number(g.saved) || 0) + amount);
+  return acct ? acct.id : null;
+}
+
+// Move money from this month's budget to a goal. It leaves the budget as a change that names the goal.
+function addToGoal(id, amount) {
+  const g = goalById(id);
+  if (!g || !(amount > 0)) return;
+  withUndo(`Added ${fmt(amount)} to ${g.name}`, () => {
+    const acct = putInGoal(g, amount);
+    (state.adjustments[view] ||= []).push({ id: uid(), amount: -amount, note: `To ${g.name}`, goal: g.id, acct });
+  });
+}
+
 function setRollover(m, choice) {
   const s = monthSummary(state, m);
   const L = s.leftover;
@@ -1878,11 +2054,8 @@ function setRollover(m, choice) {
     reverseRollover(state.rollovers[m]);
     if (choice.to === 'goal') {
       const g = goalById(choice.goal);
-      const acct = g.savingsId ? state.expenses.find((e) => e.id === g.savingsId && e.type === 'savings') : null;
       const amount = round2(L);
-      if (acct) acct.balance = round2((Number(acct.balance) || 0) + amount);
-      else g.saved = round2((Number(g.saved) || 0) + amount);
-      state.rollovers[m] = { to: 'goal', goal: g.id, name: g.name, amount, acct: acct ? acct.id : null };
+      state.rollovers[m] = { to: 'goal', goal: g.id, name: g.name, amount, acct: putInGoal(g, amount) };
     } else {
       state.rollovers[m] = { to: choice.to };
     }
@@ -1998,6 +2171,9 @@ $('#adjList').addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-adj]');
   if (!btn) return;
   withUndo('Change removed', () => {
+    const gone = adjustmentsFor(state, view).find((a) => a.id === btn.dataset.adj);
+    // Money that went to a goal comes back out of it.
+    if (gone && gone.goal) reverseRollover({ to: 'goal', goal: gone.goal, amount: -gone.amount, acct: gone.acct });
     const left = adjustmentsFor(state, view).filter((a) => a.id !== btn.dataset.adj);
     if (left.length) state.adjustments[view] = left;
     else delete state.adjustments[view];
@@ -3019,7 +3195,7 @@ $('#importConfirm').addEventListener('click', () => {
   });
 });
 
-$('#exportBtn').addEventListener('click', async () => {
+async function exportBackup() {
   const name = `funds-backup-${new Date().toISOString().slice(0, 10)}.json`;
   const json = JSON.stringify(state, null, 2);
   const file = new File([json], name, { type: 'application/json' });
@@ -3038,7 +3214,8 @@ $('#exportBtn').addEventListener('click', async () => {
   save();
   render();
   toast('Backup exported');
-});
+}
+$('#exportBtn').addEventListener('click', exportBackup);
 
 $('#importBtn').addEventListener('click', () => $('#importFile').click());
 
