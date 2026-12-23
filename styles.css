@@ -933,6 +933,7 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
 .pad-meta { display: flex; gap: 8px; }
 .pad-meta input { min-width: 0; }
 .pad-meta input[type="date"] { flex: none; width: 150px; }
+.pad-meta input.is-other-day { color: var(--lime); }
 .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .keypad button {
   height: 48px;
