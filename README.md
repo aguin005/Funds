@@ -212,10 +212,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=18` in `index.html`, `app.js`, `calendar.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 18 to 19:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=19` in `index.html`, `app.js`, `calendar.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 19 to 20:
 
 ```bash
-sed -i 's/?v=18/?v=19/g' index.html app.js calendar.js insights.js plan.js && sed -i "s/funds-v18/funds-v19/; s/const V = '18'/const V = '19'/" sw.js
+sed -i 's/?v=19/?v=20/g' index.html app.js calendar.js insights.js plan.js && sed -i "s/funds-v19/funds-v20/; s/const V = '19'/const V = '20'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

@@ -5,9 +5,9 @@ import {
   TYPES, HAS_BALANCE, OPTIONAL, monthKey, addMonths, monthDiff, monthLabel, ordinal, isoDate, addDays, daysBetween,
   startsOnPayday, periodRange, periodOf, dueDate, isPaidIn, crossingBills, paydayDates, payBudget,
   workOn, takeHomeShare, nextHoursPay, isYearly, nextRenewal, bnplRemaining, bnplEndMonth, adjustmentsFor, cashbackFor,
-  categorySummary, spendingTrend, monthSummary, payoff, duration, moneyFormatter, rothYear, rothToMax,
-} from './logic.js?v=18';
-import { goalProgress } from './plan.js?v=18';
+  categorySummary, spendingTrend, monthSummary, payoff, duration, moneyFormatter, dateText, rothYear, rothToMax,
+} from './logic.js?v=19';
+import { goalProgress } from './plan.js?v=19';
 
 const sum = (list) => list.reduce((t, e) => t + (Number(e.payment) || 0), 0);
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -20,9 +20,9 @@ const names = (list) => {
   return `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
 };
 // "Jan 8"
-const dayLabel = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const dayLabel = (iso) => { const [y, m, d] = iso.split('-').map(Number); return dateText(y, m, d, { month: 'short', day: 'numeric' }); };
 // "January"
-const monthOnly = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', timeZone: 'UTC' });
+const monthOnly = (m) => { const [y, mo] = m.split('-').map(Number); return dateText(y, mo, 1, { month: 'long' }); };
 
 /* ---------- payday forecast ---------- */
 
