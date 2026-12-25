@@ -1,21 +1,21 @@
 import {
   TYPES, HAS_BALANCE, monthKey, addMonths, monthDiff, monthLabel, ordinal,
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
-  moneyFormatter, SORTS, sortExpenses, rothYear, rothLimit,
+  moneyFormatter, numberFormat, dateText, SORTS, sortExpenses, rothYear, rothLimit,
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=18';
-import { buildRecommendations, budgetForecast } from './insights.js?v=18';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=18';
-import { renderChart } from './chart.js?v=18';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=18';
-import { suggestNames, guessType } from './suggest.js?v=18';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=18';
-import { encodeQR, byteCapacity } from './qr.js?v=18';
-import { createKeypad } from './keypad.js?v=18';
-import { enableSwipe } from './swipe.js?v=18';
+} from './logic.js?v=19';
+import { buildRecommendations, budgetForecast } from './insights.js?v=19';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=19';
+import { renderChart } from './chart.js?v=19';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=19';
+import { suggestNames, guessType } from './suggest.js?v=19';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=19';
+import { encodeQR, byteCapacity } from './qr.js?v=19';
+import { createKeypad } from './keypad.js?v=19';
+import { enableSwipe } from './swipe.js?v=19';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -153,7 +153,7 @@ const realFmt = (n) => moneyFormatter(state.settings.currency)(n);
 // With amounts hidden, every amount shows as the currency sign and dots.
 function maskedMoney() {
   try {
-    const parts = new Intl.NumberFormat(undefined, { style: 'currency', currency: state.settings.currency }).formatToParts(0);
+    const parts = numberFormat(state.settings.currency).formatToParts(0);
     let done = false;
     return parts.map((p) => {
       if (['integer', 'group', 'decimal', 'fraction'].includes(p.type)) {
@@ -173,7 +173,7 @@ const fmt = (n) => (hidden ? maskedMoney() : realFmt(n));
 const fmtWhole = (n) => {
   if (hidden) return maskedMoney();
   try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency: state.settings.currency, maximumFractionDigits: 0 }).format(n);
+    return numberFormat(state.settings.currency, 0).format(n);
   } catch {
     return realFmt(n);
   }
@@ -199,10 +199,10 @@ function todayISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-const monthName = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'long' }); };
-const shortDate = (ymd) => { const [y, mo, d] = ymd.split('-').map(Number); return new Date(y, mo - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+const monthName = (m) => { const [y, mo] = m.split('-').map(Number); return dateText(y, mo, 1, { month: 'long' }); };
+const shortDate = (ymd) => { const [y, mo, d] = ymd.split('-').map(Number); return dateText(y, mo, d, { month: 'short', day: 'numeric' }); };
 // "Fri, Jan 8"
-const longDate = (ymd) => { const [y, mo, d] = ymd.split('-').map(Number); return new Date(y, mo - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
+const longDate = (ymd) => { const [y, mo, d] = ymd.split('-').map(Number); return dateText(y, mo, d, { weekday: 'short', month: 'short', day: 'numeric' }); };
 // "8 h", "7.5 h", "7.75 h"
 const hoursText = (h) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/, '')} h`;
 
@@ -543,7 +543,7 @@ function renderUpNext(s) {
   }
   $('#upNext').innerHTML = rows.map(({ e, due, month }) => {
     const [y, mo, d] = (due || `${billMonth(state, e, month)}-01`).split('-').map(Number);
-    const mon = new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'short' }).toUpperCase();
+    const mon = dateText(y, mo, 1, { month: 'short' }).toUpperCase();
     const late = !!due && due < today && view === nowMonth() && !OPTIONAL.includes(e.type);
     const soon = late ? '' : soonText(due, today, OPTIONAL.includes(e.type));
     const kind = soon
@@ -877,7 +877,7 @@ function upcomingMeta(e) {
   const when = nextRenewal(e, view);
   const [y, mo] = when.split('-').map(Number);
   const opts = e.dueDay ? { month: 'short', day: 'numeric' } : { month: 'long' };
-  const date = new Date(y, mo - 1, Math.min(e.dueDay || 1, daysInMonth(when))).toLocaleDateString(undefined, opts);
+  const date = dateText(y, mo, Math.min(e.dueDay || 1, daysInMonth(when)), opts);
   return `<span>Renews ${esc(date)}</span><span>Yearly</span>`;
 }
 
@@ -2419,7 +2419,7 @@ function renderWorth() {
 
 /* ---------- spending trends ---------- */
 
-const shortMonth = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'short' }); };
+const shortMonth = (m) => { const [y, mo] = m.split('-').map(Number); return dateText(y, mo, 1, { month: 'short' }); };
 
 function trendChange(r) {
   if (!r.before) return { cls: '', text: 'New' };
@@ -2694,7 +2694,7 @@ const timeCardClose = () => Number(state.work?.close) || 15;
 const dateBadge = (iso) => {
   if (!iso) return '<span class="date-badge" aria-hidden="true"><span>&nbsp;</span><strong>–</strong></span>';
   const [y, mo, d] = iso.split('-').map(Number);
-  const mon = new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'short' }).toUpperCase();
+  const mon = dateText(y, mo, 1, { month: 'short' }).toUpperCase();
   return `<span class="date-badge" aria-hidden="true"><span>${esc(mon)}</span><strong>${d}</strong></span>`;
 };
 
@@ -2790,7 +2790,7 @@ function renderHoursSheet() {
 // Narrow weekday letters, Sunday first (Nov 15, 2026 is a Sunday).
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2026, 10, 15 + i).toLocaleDateString(undefined, { weekday: 'narrow' }));
 const weekdayOf = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
-const monthShort = (iso) => { const [y, m] = iso.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'short' }); };
+const monthShort = (iso) => { const [y, m] = iso.split('-').map(Number); return dateText(y, m, 1, { month: 'short' }); };
 
 // The calendar: whole weeks around the time card. Each day of the card shows its hours and
 // opens the keypad. Days after today wait, and days outside the card are faded.
