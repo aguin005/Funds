@@ -116,9 +116,25 @@ export function monthDiff(a, b) {
   return (by - ay) * 12 + (bm - am);
 }
 
+// Making an Intl formatter costs far more than using one, and each redraw needs hundreds.
+const dateFormats = new Map();
+const numberFormats = new Map();
+
+// A kept formatter also keeps its time zone, so days are built and read in UTC: the device
+// can change zones while the app is open without moving any date.
+export function dateText(y, m, d, opts) {
+  const date = new Date(Date.UTC(y, m - 1, d));
+  // format() throws on an invalid date.
+  if (Number.isNaN(date.getTime())) return 'Invalid Date';
+  const key = JSON.stringify(opts);
+  let f = dateFormats.get(key);
+  if (!f) dateFormats.set(key, (f = new Intl.DateTimeFormat(undefined, { ...opts, timeZone: 'UTC' })));
+  return f.format(date);
+}
+
 export function monthLabel(key, short = false) {
   const [y, m] = parts(key);
-  return new Date(y, m - 1, 1).toLocaleDateString(undefined, {
+  return dateText(y, m, 1, {
     month: short ? 'short' : 'long',
     year: 'numeric',
   });
@@ -574,7 +590,7 @@ export function categorySummary(state, m) {
 
 const monthOnly = (m) => {
   const [y, mo] = parts(m);
-  return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'long' });
+  return dateText(y, mo, 1, { month: 'long' });
 };
 
 // Spending per category in budget month m, counting only its first `through` days when given.
@@ -823,12 +839,20 @@ export function duration(months) {
   return `${y} yr${y === 1 ? '' : 's'}${mo ? ` ${mo} mo` : ''}`;
 }
 
+// Throws on a currency code Intl rejects.
+export function numberFormat(currency, maximumFractionDigits) {
+  const key = `${currency} ${maximumFractionDigits}`;
+  let f = numberFormats.get(key);
+  if (!f) numberFormats.set(key, (f = new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits })));
+  return f;
+}
+
 export function moneyFormatter(currency = 'USD') {
   let f;
   try {
-    f = new Intl.NumberFormat(undefined, { style: 'currency', currency });
+    f = numberFormat(currency);
   } catch {
-    f = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
+    f = numberFormat('USD');
   }
   return (n) => f.format(Number(n) || 0);
 }
