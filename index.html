@@ -35,14 +35,16 @@
       window.fundsRepair = function () {
         var go = function () { location.replace(location.pathname + '?r=' + Date.now()); };
         var jobs = [];
+        // Other apps share this address, so leave their workers and saved files alone.
+        var own = new URL('./', location.href).href;
         if ('serviceWorker' in navigator) {
           jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
-            return Promise.all(rs.map(function (r) { return r.unregister(); }));
+            return Promise.all(rs.filter(function (r) { return r.scope === own; }).map(function (r) { return r.unregister(); }));
           }));
         }
         if (window.caches) {
           jobs.push(caches.keys().then(function (ks) {
-            return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+            return Promise.all(ks.filter(function (k) { return k.indexOf('funds-') === 0; }).map(function (k) { return caches.delete(k); }));
           }));
         }
         Promise.all(jobs).then(go, go);
