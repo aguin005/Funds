@@ -77,4 +77,19 @@ export default {
     const status = await t.page.evaluate(() => fetch('not-saved').then((r) => r.status));
     t.ok(status === 503, `offline, the worker should answer 503 for an unsaved file, got ${status}`);
   },
+  async 'asks for all of its files together with the page'(t) {
+    await t.open(seed);
+    await t.page.waitForFunction(() => navigator.serviceWorker.controller);
+    const context = t.page.context(), asked = new Set();
+    context.on('request', (r) => { if (r.serviceWorker()) asked.add(new URL(r.url()).pathname.split('/').pop()); });
+    let early = [];
+    // Holds the page back and notes what the worker asks for in the meantime.
+    await context.route((url) => url.pathname === '/Funds/', async (route) => {
+      for (let i = 0; i < 40 && !asked.has('swipe.js'); i += 1) await new Promise((r) => setTimeout(r, 25));
+      early = [...asked]; await route.continue();
+    });
+    await t.page.reload();
+    await t.page.waitForFunction(() => window.fundsReady);
+    t.ok(['app.js', 'logic.js', 'swipe.js'].every((f) => early.includes(f)), `before the page came, the worker had asked for: ${early.join(' ') || 'nothing'}`);
+  },
 };

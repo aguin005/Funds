@@ -40,14 +40,26 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Opening the app asks for all of its files together with the page, instead of in turns.
+const PARTS = ASSETS.filter((url) => url.includes('?v=')).map((url) => new URL(url, self.location).href);
+const early = new Map();
+const check = (url) => fetch(new Request(url, { cache: 'no-cache', credentials: 'same-origin' }));
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   // A fresh request with cache: 'no-cache' makes the browser confirm with the server
   // instead of reusing a copy from its own cache.
-  const fresh = new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' });
+  const answer = early.get(req.url) ?? check(req.url);
+  early.delete(req.url);
+  if (req.mode === 'navigate') {
+    for (const url of PARTS) {
+      early.set(url, check(url));
+      early.get(url).catch(() => {}); // no connection: the saved copy below is used
+    }
+  }
   event.respondWith(
-    fetch(fresh)
+    answer
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
