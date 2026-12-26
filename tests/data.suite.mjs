@@ -1,0 +1,80 @@
+import { readFileSync } from 'node:fs';
+
+// The one suite with the service worker on, for the offline test.
+export const context = { serviceWorkers: 'allow', permissions: ['clipboard-read', 'clipboard-write'] };
+
+const seed = {
+  budgets: { '2031-03': 1270 },
+  expenses: [{ id: 'o', name: 'Orchard dues', type: 'bill', payment: 72, dueDay: 28, start: '2031-03', recurring: true }],
+  settings: { payAsked: true },
+};
+const names = (d) => d.expenses.map((e) => e.name);
+
+async function download(t, sel) {
+  const [file] = await Promise.all([t.page.waitForEvent('download'), t.click(sel)]);
+  return { path: await file.path(), text: readFileSync(await file.path(), 'utf8') };
+}
+
+export default {
+  async 'exports a backup, erases, and imports it again'(t) {
+    await t.open(seed, { hash: '#settings' });
+    const backup = await download(t, '#exportBtn');
+    await t.see('#toastText', 'Backup exported');
+    await t.click('#eraseBtn');
+    await t.saved(names, []);
+    await t.page.setInputFiles('#importFile', { name: 'no.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+    await t.see('#toastText', 'That file is not a Funds backup');
+    await t.page.setInputFiles('#importFile', backup.path);
+    await t.see('#importSummary', /1 bill, 0 purchases, 0 goals, and a \$1,270\.00 monthly budget/);
+    await t.click('#importConfirm');
+    await t.saved(names, ['Orchard dues']);
+  },
+
+  async 'moves data with a copied code'(t) {
+    await t.open(seed, { hash: '#settings' });
+    await t.click('#sendBtn');
+    await t.click('#copyCode');
+    await t.see('#toastText', /^Code copied/);
+    const code = await t.page.evaluate(() => navigator.clipboard.readText());
+    await t.open(null, { hash: '#settings' });
+    await t.click('#receiveBtn');
+    await t.page.fill('#pasteCode', 'nonsense');
+    await t.click('#useCode');
+    await t.see('#receiveError', /^That is not a Funds code/);
+    await t.page.fill('#pasteCode', code);
+    await t.click('#useCode');
+    await t.click('#importConfirm');
+    await t.saved(names, ['Orchard dues']);
+  },
+
+  async 'hidden amounts stay hidden, while widget and calendar get real ones'(t) {
+    await t.open(seed);
+    await t.click('#hideBtn');
+    await t.see('#remaining', '$••••');
+    await t.page.reload();
+    await t.see('#budgetValue', '$••••');
+    await t.click('[data-tab="settings"]');
+    await t.click('#copyWidget');
+    await t.see('#toastText', /^Copied/);
+    const widget = await t.page.evaluate(() => navigator.clipboard.readText());
+    t.ok(widget.includes('Left to spend: $1,198.00') && widget.includes('Mar 1 to Mar 31'), `widget text was ${widget}`);
+    await t.click('[data-tab="expenses"]');
+    await t.click('#calendarBtn');
+    const { text } = await download(t, '#calendarForm [type="submit"]');
+    t.ok(/DTSTART;VALUE=DATE:20310328\r\nDTEND.*\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=28\r\nSUMMARY:Orchard dues due: \$72\.00/.test(text), `calendar was ${text}`);
+  },
+
+  async 'opens with no connection after one visit'(t) {
+    await t.open(seed);
+    await t.page.waitForFunction(() => navigator.serviceWorker.controller);
+    // This load goes through the worker, which saves what it fetches.
+    await t.page.reload();
+    await t.page.waitForFunction(() => window.fundsReady);
+    await t.page.context().setOffline(true);
+    await t.page.reload();
+    await t.see('#remaining', '$1,198.00');
+    t.allow(/503 \(Offline\)/);
+    const status = await t.page.evaluate(() => fetch('not-saved').then((r) => r.status));
+    t.ok(status === 503, `offline, the worker should answer 503 for an unsaved file, got ${status}`);
+  },
+};

@@ -183,6 +183,10 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000.
 
+### Testing
+
+Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, everyday spending, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, and backup, transfer, hidden amounts, calendar files and offline use.
+
 ### Files
 
 | File | Purpose |
