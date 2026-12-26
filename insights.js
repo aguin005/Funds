@@ -19,7 +19,7 @@ const names = (list) => {
   if (n.length <= 2) return n.join(' and ');
   return `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
 };
-// "Jan 8"
+// "Jan 5"
 const dayLabel = (iso) => { const [y, m, d] = iso.split('-').map(Number); return dateText(y, m, d, { month: 'short', day: 'numeric' }); };
 // "January"
 const monthOnly = (m) => { const [y, mo] = m.split('-').map(Number); return dateText(y, mo, 1, { month: 'long' }); };
