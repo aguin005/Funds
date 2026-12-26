@@ -6,8 +6,8 @@ import {
   startsOnPayday, periodRange, periodOf, dueDate, isPaidIn, crossingBills, paydayDates, payBudget,
   workOn, takeHomeShare, nextHoursPay, isYearly, nextRenewal, bnplRemaining, bnplEndMonth, adjustmentsFor, cashbackFor,
   categorySummary, spendingTrend, monthSummary, payoff, duration, moneyFormatter, dateText, rothYear, rothToMax,
-} from './logic.js?v=19';
-import { goalProgress } from './plan.js?v=19';
+} from './logic.js?v=20';
+import { goalProgress } from './plan.js?v=20';
 
 const sum = (list) => list.reduce((t, e) => t + (Number(e.payment) || 0), 0);
 const round2 = (n) => Math.round(n * 100) / 100;

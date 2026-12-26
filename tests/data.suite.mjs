@@ -92,4 +92,32 @@ export default {
     await t.page.waitForFunction(() => window.fundsReady);
     t.ok(['app.js', 'logic.js', 'swipe.js'].every((f) => early.includes(f)), `before the page came, the worker had asked for: ${early.join(' ') || 'nothing'}`);
   },
+
+  async 'downloads each file once on a first visit'(t) {
+    // A visitor of its own, because a context with routes has no browser cache.
+    const context = await t.page.context().browser().newContext(), page = await context.newPage();
+    await page.goto(t.base.replace('Funds', 'Once'));
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await context.close();
+    const files = t.sent.filter((url) => /^\/Once\/.+\?v=/.test(url));
+    t.ok(files.length && files.length === new Set(files).size, `${new Set(files).size} files were sent in full ${files.length} times`);
+  },
+
+  async 'right after a release, stops downloading the old files'(t) {
+    const context = await t.page.context().browser().newContext(), page = await context.newPage(), stopped = [];
+    await page.goto(t.base.replace('Funds', 'Next'));
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    const old = await page.evaluate(() => document.querySelector('[rel="stylesheet"]').href.split('?')[1]);
+    context.on('requestfailed', (r) => { if (r.url().endsWith(old)) stopped.push(r.url()); });
+    // The page and its files now name a newer version, and the old files never arrive.
+    await context.route('**/Next/**', async (route) => {
+      if (route.request().url().endsWith(old)) return;
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replaceAll(old, 'v=999') });
+    });
+    await page.reload();
+    await page.waitForFunction(() => window.fundsReady);
+    t.ok(stopped.length === 12, `the worker stopped ${stopped.length} of 12 old files`);
+    await context.close();
+  },
 };
