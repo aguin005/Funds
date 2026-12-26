@@ -201,7 +201,7 @@ function todayISO() {
 
 const monthName = (m) => { const [y, mo] = m.split('-').map(Number); return dateText(y, mo, 1, { month: 'long' }); };
 const shortDate = (ymd) => { const [y, mo, d] = ymd.split('-').map(Number); return dateText(y, mo, d, { month: 'short', day: 'numeric' }); };
-// "Fri, Jan 8"
+// "Tue, Jan 5"
 const longDate = (ymd) => { const [y, mo, d] = ymd.split('-').map(Number); return dateText(y, mo, d, { weekday: 'short', month: 'short', day: 'numeric' }); };
 // "8 h", "7.5 h", "7.75 h"
 const hoursText = (h) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/, '')} h`;
@@ -457,7 +457,7 @@ function heroLabel() {
 // Amounts in the three small stat boxes: cents only under a thousand, so they fit.
 const statMoney = (n) => (Math.abs(n) >= 1000 ? fmtWhole(n) : fmt(n));
 
-// "Dec 9 to Jan 7" for a budget month that starts on payday.
+// "Dec 5 to Jan 4" for a budget month that starts on payday.
 function periodSpan(m) {
   const r = periodRange(state, m);
   return `${shortDate(r.start)} to ${shortDate(r.end)}`;

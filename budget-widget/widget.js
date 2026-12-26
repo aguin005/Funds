@@ -1,6 +1,7 @@
 // Budget left until payday, from Funds. Claude publishes the number to data.json when the person sends it.
-// The pay period runs from payday to the day before the next one. Payday is the 9th, or the Friday before when the 9th is a weekend.
-const PAY_DAY = 9, CURRENCY = "USD", WEEK_START = 0; // Sunday starts the week, as on a US calendar
+// The pay period runs from payday to the day before the next one. A payday on a weekend moves to the Friday before.
+// PAY_DAY is an example. Set it to the day of the month you get paid before you publish the widget.
+const PAY_DAY = 5, CURRENCY = "USD", WEEK_START = 0; // Sunday starts the week, as on a US calendar
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
 const system = ({ ground = { light: "#FFFFFF", dark: "#1F1F1F" }, well = { light: "#F4F4F4", dark: "#2C2C2C" }, ink = { light: "#1A1A1A", dark: "#EFEFEF" }, gray = { light: "#1A1A1AB3", dark: "#EFEFEFB3" }, accent = ink, muted = { light: "#1A1A1A9E", dark: "#EFEFEF8C" } } = {}) => {
   const t = (s, font, weight, o = {}) => Text(String(s), { font, weight, color: ink, lineLimit: 1, ...o }), pill = (label, color, { icon, font = 15, ...o }) => HStack({ spacing: 6, clip: "capsule", ...o }, icon ? Icon(icon, { font: 17, weight: "semibold", color }) : null, t(label, font, "semibold", { color, padding: { trailing: icon ? 4 : 0 } }));
@@ -38,8 +39,8 @@ const { t, second, box } = S;
 const quietText = (s, font = 13, o = {}) => t(s, font, "regular", { color: S.muted, ...o });
 
 // The payday of a month, and the pay period that holds today.
-const nineOf = (y, m) => dayAt(y, m, PAY_DAY);
-const payday = (y, m) => { const d = nineOf(y, m), w = partsOf(d).weekday; return w === 6 ? d - 1 : w === 0 ? d - 2 : d; };
+const payDate = (y, m) => dayAt(y, m, PAY_DAY);
+const payday = (y, m) => { const d = payDate(y, m), w = partsOf(d).weekday; return w === 6 ? d - 1 : w === 0 ? d - 2 : d; };
 const monthAfter = (y, m, k) => { const i = y * 12 + (m - 1) + k; return [Math.floor(i / 12), (i % 12) + 1]; };
 function period(ctx) {
   const today = dayOf(ctx.now, ctx.timeZone), p = partsOf(today), k = payday(p.year, p.month) <= today ? 0 : -1;

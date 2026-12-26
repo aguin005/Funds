@@ -14,8 +14,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="190" alt="Home screen showing $1,012.31 left until payday on Jan 8, $34 a day for 29 days, a chart of the pay month, Budget, Spent and Still due, and the next three bills">
-  <img src="docs/screenshots/payday.png" width="190" alt="The day after payday, Funds asks How much did you get paid on Dec 9, with Enter amount and Same, $3,150.00 buttons">
+  <img src="docs/screenshots/home.png" width="190" alt="Home screen showing $1,012.31 left until payday on Jan 5, $34 a day for 29 days, a chart of the pay month, Budget, Spent and Still due, and the next three bills">
+  <img src="docs/screenshots/payday.png" width="190" alt="Just after payday, Funds asks How much did you get paid on Dec 4, with Enter amount and Same, $3,150.00 buttons">
   <img src="docs/screenshots/bills.png" width="190" alt="Bills list with Affirm, Netflix, Chase Freedom and a car loan due, and rent and savings marked paid">
   <img src="docs/screenshots/log-purchase.png" width="190" alt="Log purchase sheet with a large keypad entering $18.50 for Dining">
   <img src="docs/screenshots/debt-free-plan.png" width="190" alt="Debt-free plan showing Debt-free by April 2029 with a payoff chart and paycheck plan">
@@ -35,9 +35,9 @@ No account, no ads and no bank login. Everything you enter stays on your phone.
 One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day until payday, like "$34 a day for 29 days". The chart steps down on each due date and purchase, solid for the days behind you and dashed for the days ahead, so you can drag across it to see where you will be on any day. Below it, three tiles show your budget, what you have spent and what is still due, and **Up next** lists the next three bills with their dates, saying "Due tomorrow" or "Due in 3 days" when one is less than a week away. Switch to 3M, 6M or 1Y to look ahead.
 
 ### A budget that runs from payday to payday
-Tell Funds when you get paid: weekly, every 2 weeks, twice a month or monthly. If you are paid monthly or twice a month, each budget month starts on payday instead of the 1st. Paid on the 9th? December's budget runs from Dec 9 up to your January payday, and a bill due on the 3rd comes out of the paycheck before it, since that is the money that pays it.
+Tell Funds when you get paid: weekly, every 2 weeks, twice a month or monthly. If you are paid monthly or twice a month, each budget month starts on payday instead of the 1st. Paid on the 5th? December's budget runs from Dec 5 up to your January payday, and a bill due on the 3rd comes out of the paycheck before it, since that is the money that pays it.
 
-- **Weekend paydays.** When the 9th lands on a weekend, choose whether your pay arrives the Friday before or the Monday after, and the budget month moves with it. A bill that comes due around the moved payday stays on Home and in Bills that month until you mark it paid, with a note of whose budget it is in.
+- **Weekend paydays.** When the 5th lands on a weekend, choose whether your pay arrives the Friday before or the Monday after, and the budget month moves with it. A bill that comes due around the moved payday stays on Home and in Bills that month until you mark it paid, with a note of whose budget it is in.
 - **Pay that changes.** On payday, Funds asks how much you got and makes that the month's budget. Until you answer, it uses your last paycheck as an estimate. Tap **Same** if nothing changed.
 - **Paid weekly or every 2 weeks?** Your budget months stay on the calendar, and each paycheck that lands in a month adds to its budget.
 

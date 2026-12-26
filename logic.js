@@ -246,7 +246,7 @@ export function periodOf(state, date = new Date()) {
 }
 
 // The calendar month of the bill that falls in budget month m. A bill due before the budget
-// starts (rent on the 1st when pay comes on the 9th) is paid from the paycheck before it,
+// starts (rent on the 1st when pay comes on the 5th) is paid from the paycheck before it,
 // so it belongs to the budget month before its own.
 export function billMonth(state, e, m) {
   const S = budgetStartDay(state);
@@ -264,8 +264,8 @@ export function dueDate(state, e, m) {
 export const isPaidIn = (state, e, m) => !!(state.paid && state.paid[billMonth(state, e, m)] || {})[e.id];
 
 // Bills that come due during budget month m but belong to the budget month next to it. A payday
-// moved for a weekend leaves a few: paid on Fri, Jan 8 instead of the 9th, a bill due on the 8th
-// is still December's to pay, yet January has already started. Each is { e, due, month }.
+// moved for a weekend leaves a few: paid on Fri, Dec 4 instead of the 5th, a bill due on the 4th
+// is still November's to pay, yet December has already started. Each is { e, due, month }.
 export function crossingBills(state, m) {
   const r = periodRange(state, m);
   return [addMonths(m, -1), addMonths(m, 1)].flatMap((month) => (state.expenses || [])
