@@ -15,14 +15,17 @@ let chromium;
 try { chromium = load(ROOT); } catch { chromium = load(execSync('npm root -g').toString().trim()); }
 const files = readdirSync(TESTS).filter((f) => f.endsWith('.suite.mjs') && f.includes(process.argv[2] ?? '')).sort();
 if (!files.length) { console.error(`No suite file name contains "${process.argv[2]}"`); process.exit(1); }
-// Served under /Funds/ as in production.
+// Served under /Funds/ as in production. A test that counts downloads opens it under a name of its own.
+const sent = []; // addresses answered with a whole file
 const server = createServer((req, res) => {
-  const name = new URL(req.url, 'http://x').pathname.replace(/^\/Funds\//, '') || 'index.html';
+  const name = new URL(req.url, 'http://x').pathname.replace(/^\/\w+\//, '') || 'index.html';
   const file = path.join(ROOT, name);
   let body;
   try { if (file.startsWith(ROOT + path.sep)) body = readFileSync(file); } catch { /* 404 */ }
-  res.writeHead(body ? 200 : 404, { 'content-type': MIME[path.extname(name)] ?? 'text/plain', 'cache-control': 'max-age=60' });
-  res.end(body);
+  const etag = `"${body?.length}"`, same = body && req.headers['if-none-match'] === etag;
+  if (!same) sent.push(req.url);
+  res.writeHead(same ? 304 : body ? 200 : 404, { etag, 'content-type': MIME[path.extname(name)] ?? 'text/plain', 'cache-control': 'max-age=60' });
+  res.end(same ? undefined : body);
 });
 // What a test gets: one page, and checks that wait up to 3 seconds for the thing itself.
 function kit(page, base, count, allowed) {
@@ -31,7 +34,7 @@ function kit(page, base, count, allowed) {
   const wait = (what, got, holds) => (count.checks += 1, page.waitForFunction(holds)
     .catch(async () => { throw new Error(`${what}, got ${JSON.stringify(await page.evaluate(got))}`); }));
   return {
-    page, click: (sel) => page.click(sel),
+    page, base, sent, click: (sel) => page.click(sel),
     // For an error the test causes on purpose.
     allow: (pattern) => allowed.push(pattern),
     async open(data, { now = '2031-03-18T10:00:00', hash = '' } = {}) {

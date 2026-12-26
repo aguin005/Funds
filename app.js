@@ -6,16 +6,16 @@ import {
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=19';
-import { buildRecommendations, budgetForecast } from './insights.js?v=19';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=19';
-import { renderChart } from './chart.js?v=19';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=19';
-import { suggestNames, guessType } from './suggest.js?v=19';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=19';
-import { encodeQR, byteCapacity } from './qr.js?v=19';
-import { createKeypad } from './keypad.js?v=19';
-import { enableSwipe } from './swipe.js?v=19';
+} from './logic.js?v=20';
+import { buildRecommendations, budgetForecast } from './insights.js?v=20';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=20';
+import { renderChart } from './chart.js?v=20';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=20';
+import { suggestNames, guessType } from './suggest.js?v=20';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=20';
+import { encodeQR, byteCapacity } from './qr.js?v=20';
+import { createKeypad } from './keypad.js?v=20';
+import { enableSwipe } from './swipe.js?v=20';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';

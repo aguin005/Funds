@@ -1,8 +1,8 @@
 // Offline support. Every request checks with the server first (a quick "has it changed?"
 // check), so a phone never mixes old and new files after an update. Saved copies are
 // only used when there is no connection.
-const CACHE = 'funds-v19';
-const V = '19';
+const CACHE = 'funds-v20';
+const V = '20';
 const ASSETS = [
   './',
   './index.html',
@@ -26,8 +26,9 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  // cache: 'reload' skips the browser's own cache so the saved copies are current.
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' })))));
+  // cache: 'no-cache' asks the server whether each file changed. The page has just loaded most of
+  // them, so "unchanged" comes back without a second download, and the saved copies are current.
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'no-cache' })))));
   self.skipWaiting();
 });
 
@@ -42,8 +43,8 @@ self.addEventListener('activate', (event) => {
 
 // Opening the app asks for all of its files together with the page, instead of in turns.
 const PARTS = ASSETS.filter((url) => url.includes('?v=')).map((url) => new URL(url, self.location).href);
-const early = new Map();
-const check = (url) => fetch(new Request(url, { cache: 'no-cache', credentials: 'same-origin' }));
+let early = new Map();
+const check = (url, signal) => fetch(new Request(url, { cache: 'no-cache', credentials: 'same-origin', signal }));
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -53,10 +54,16 @@ self.addEventListener('fetch', (event) => {
   const answer = early.get(req.url) ?? check(req.url);
   early.delete(req.url);
   if (req.mode === 'navigate') {
-    for (const url of PARTS) {
-      early.set(url, check(url));
-      early.get(url).catch(() => {}); // no connection: the saved copy below is used
-    }
+    const stop = new AbortController();
+    const mine = early = new Map(PARTS.map((url) => [url, check(url, stop.signal)]));
+    mine.forEach((part) => part.catch(() => {})); // no connection: the saved copy below is used
+    // Right after a release the page names a newer version and never asks for these files, so stop
+    // them. If one is gone from the map, another tab is using it: then leave them all alone.
+    answer.then(async (res) => {
+      const start = await res.clone().body.getReader().read();
+      const version = /\?v=(\d+)"/.exec(new TextDecoder().decode(start.value))?.[1];
+      if (version && version !== V && mine.size === PARTS.length) { mine.clear(); stop.abort(); }
+    }).catch(() => {});
   }
   event.respondWith(
     answer
