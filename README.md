@@ -44,9 +44,9 @@ Tell Funds when you get paid: weekly, every 2 weeks, twice a month or monthly. I
 Prefer a fixed monthly budget? Skip the pay schedule, or turn off **Start each budget month on payday**, and Funds works month by month as before.
 
 ### Log your hours, see your next paycheck
-Paid by the hour? Turn on **Hours and pay rate** in Settings with your hourly rate and the day your time card closes, like the 15th. Then tap **Log hours** on Home after each shift, type the hours on the keypad, and Funds shows what your next paycheck comes to.
+Paid by the hour? Turn on **Hours and pay rate** in Settings with your hourly rate and the day your time card closes, like the 20th. Then tap **Log hours** on Home after each shift, type the hours on the keypad, and Funds shows what your next paycheck comes to.
 
-- **Time cards.** A time card runs from the day after one close day to the next, like Nov 16 to Dec 15, and is paid on the first payday after it closes. Home shows the next paycheck and the time card you are working now, with the hours and the pay so far.
+- **Time cards.** A time card runs from the day after one close day to the next, like Nov 21 to Dec 20, and is paid on the first payday after it closes. Home shows the next paycheck and the time card you are working now, with the hours and the pay so far.
 - **Take-home pay.** Enter the percent taken out for taxes and deductions, or leave it blank: once you enter a paycheck on payday for a time card with hours, Funds works out the percent from it.
 - **Your budget follows.** Once a time card closes, its hours become the estimate for the payday that pays it, until you enter the real amount. On payday, tap **Use** to save the estimate, or enter what you got.
 - **A calendar of your hours.** Tap **Hours and pay** on Home for a full-screen calendar of one time card, with its payday and what it comes to. Each day shows its hours and today is ringed. Tap a day to log, change or remove its hours, with Undo, and use the arrows to step between time cards.
