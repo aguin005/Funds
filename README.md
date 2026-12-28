@@ -18,6 +18,7 @@
   <img src="docs/screenshots/payday.png" width="190" alt="Just after payday, Funds asks How much did you get paid on Dec 4, with Enter amount and Same, $3,150.00 buttons">
   <img src="docs/screenshots/bills.png" width="190" alt="Bills list with Affirm, Netflix, Chase Freedom and a car loan due, and rent and savings marked paid">
   <img src="docs/screenshots/log-purchase.png" width="190" alt="Log purchase sheet with a large keypad entering $18.50 for Dining">
+  <img src="docs/screenshots/card-statement.png" width="190" alt="Chase Freedom statement of $500.00 with $300.00 being paid: $200.00 rolls over, about $4.17 in interest next month at 24.99% APR, above a large keypad">
   <img src="docs/screenshots/debt-free-plan.png" width="190" alt="Debt-free plan showing Debt-free by April 2029 with a payoff chart and paycheck plan">
   <img src="docs/screenshots/net-worth.png" width="190" alt="Net worth of $4,831.50, up $631.50 since November, with a line chart that turns dashed for the months ahead and rows for savings, Roth IRA, credit cards, loans and pay later">
   <img src="docs/screenshots/spending-trends.png" width="190" alt="Spending trends showing spending up 97% from November, bars for October, November and December, and Dining up 212%, Groceries down 8% and Gas new this month">
@@ -55,7 +56,18 @@ Paid by the hour? Turn on **Hours and pay rate** in Settings with your hourly ra
 Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills, monthly and yearly subscriptions, savings and Roth IRA contributions, with the account value for your net worth. Start typing a name like Netflix or Chase and Funds fills in the type for you.
 
 ### Swipe to pay
-Swipe a bill right to mark it paid. Card and loan balances drop by your payment, with a month of interest counted. Savings balances grow with each transfer and their APY. Swipe left to edit or remove. Marking paid and removing each come with a one-tap Undo.
+Swipe a bill right to mark it paid. Card and loan balances drop by your payment, with a month of interest counted, or by exactly what you chose to pay when the card has a statement. Savings balances grow with each transfer and their APY. Swipe left to edit or remove. Marking paid and removing each come with a one-tap Undo.
+
+### See if card interest rolls over
+Tap a credit card and add its **statement**: type the statement balance and how much you are paying. Funds tells you right away whether anything rolls over and about how much interest it adds next month, from the card's APR.
+
+- **Pay it all** covers the whole statement, so nothing rolls over. **Usual** pays your regular amount.
+- **Only that month changes.** What you are paying becomes the card's bill for that month's budget. Other months keep the regular payment.
+- **Mark it paid** and the card's balance drops by what you paid.
+- **A record of each month.** The card lists its earlier statements, with what was paid in full and what rolled over.
+- **A nudge before the due date.** Recommendations ask for a statement you have not added yet, and offer **Pay it all** when you have enough left to avoid the interest.
+
+The interest is an estimate: one month on the part you did not pay. New purchases usually start to collect interest too until you pay a statement in full.
 
 ### Log a purchase in two taps
 A big keypad and category chips make logging lunch or gas fast. The cents fill in on their own, so typing 1850 is $18.50. Catching up on another day? Funds keeps the date you picked for the rest of the day, with **Use today** to go back. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over. A category past its limit says by how much, like "$30.00 over".
@@ -185,7 +197,7 @@ Then open http://localhost:8000.
 
 ### Testing
 
-Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, everyday spending, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, and backup, transfer, hidden amounts, calendar files and offline use.
+Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, credit card statements, everyday spending, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, and backup, transfer, hidden amounts, calendar files and offline use.
 
 ### Files
 
@@ -194,12 +206,12 @@ Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwrigh
 | `index.html` | Page layout, tabs and sheets |
 | `styles.css` | Black and lime theme, responsive layout. Colors, font sizes, corner radii and shadows are named tokens at the top of the file |
 | `app.js` | UI, localStorage, import and export |
-| `logic.js` | Month math, payday-to-payday budget months, hours worked and time cards, spending, spending trends, leftover carry over, daily allowance, and payoff math |
+| `logic.js` | Month math, payday-to-payday budget months, hours worked and time cards, card statements, spending, spending trends, leftover carry over, daily allowance, and payoff math |
 | `insights.js` | The payday forecast, the next paycheck outlook and the recommendation rules |
 | `plan.js` | Debt-free plan, net worth, paychecks, goals and balance updates |
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
 | `chart.js` | The line charts you can drag across |
-| `keypad.js` | The large keypad for amounts and hours |
+| `keypad.js` | The large keypad for amounts, statements and hours |
 | `swipe.js` | Swipe actions on list rows |
 | `suggest.js` | Common bill names and their types |
 | `qr.js` | QR code generator (written for this app, no outside code) |
@@ -216,10 +228,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=20` in `index.html`, `app.js`, `calendar.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 20 to 21:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=21` in `index.html`, `app.js`, `calendar.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 21 to 22:
 
 ```bash
-sed -i 's/?v=20/?v=21/g' index.html app.js calendar.js insights.js plan.js && sed -i "s/funds-v20/funds-v21/; s/const V = '20'/const V = '21'/" sw.js
+sed -i 's/?v=21/?v=22/g' index.html app.js calendar.js insights.js plan.js && sed -i "s/funds-v21/funds-v22/; s/const V = '21'/const V = '22'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

@@ -3,8 +3,8 @@
 
 import {
   HAS_BALANCE, addMonths, monthDiff, monthlyInterest, monthSummary, bnplRemaining, isActive,
-  paydays, paydayDates, payBudget, dueDate,
-} from './logic.js?v=20';
+  paydays, paydayDates, payBudget, dueDate, statementFor,
+} from './logic.js?v=21';
 
 export { paydays };
 
@@ -14,10 +14,14 @@ const round2 = (n) => Math.round(n * 100) / 100;
 
 // The new balance after this month's payment or transfer, or null when the balance is not tracked.
 // Cards and loans: the balance grows by a month of interest, then the payment comes off.
+// A card with a statement in its month m: the statement already has that interest in it, and
+// the card owes at least that much, so only the payment comes off.
 // Savings: the transfer and a month of interest go on.
-export function balanceAfterPaid(e) {
+export function balanceAfterPaid(e, m = null) {
   if (e.balance == null || e.balance === '') return null;
   const balance = Number(e.balance) || 0;
+  const s = m && statementFor(e, m);
+  if (s) return Math.max(0, round2(Math.max(balance, s.balance) - s.paying));
   if (HAS_BALANCE.includes(e.type)) {
     const interest = (balance * (Number(e.apr) || 0)) / 1200;
     return Math.max(0, round2(balance + interest - (Number(e.payment) || 0)));
@@ -43,17 +47,27 @@ function simulate(debts, { strategy, extra, start, paidNow }) {
   const list = debts.map((d) => ({ ...d }));
   // The monthly amount stays the same as debts are paid off, so freed-up payments roll into the next one.
   const monthly = list.reduce((t, d) => t + d.min, 0) + extra;
+  // This month's payment is the one chosen on the card's statement, when it has one.
+  const first = (d) => (d.statement ? d.statement.paying : d.min);
   const timeline = [{ month: start, value: round2(list.reduce((t, d) => t + d.balance, 0)), start: true }];
   const order = [];
   let interest = 0;
   for (let i = 0; i < 600; i += 1) {
     const month = addMonths(start, i);
-    let budget = monthly;
+    let budget = i === 0 ? list.reduce((t, d) => t + first(d), 0) + extra : monthly;
     for (const d of list) {
       if (d.balance <= 0.005) continue;
       // A payment already marked paid this month has already come off the balance.
       if (i === 0 && paidNow[d.id]) {
-        budget -= d.min;
+        budget -= first(d);
+        continue;
+      }
+      // A statement already has this month's interest in it.
+      if (i === 0 && d.statement) {
+        const owed = Math.max(d.balance, d.statement.balance);
+        const pay = Math.min(first(d), owed);
+        d.balance = owed - pay;
+        budget -= pay;
         continue;
       }
       const charge = (d.balance * d.apr) / 1200;
@@ -96,7 +110,7 @@ const isPlanned = (e, start) => HAS_BALANCE.includes(e.type) && e.balance > 0 &&
 export function debtPlan(expenses, { strategy = 'avalanche', extra = 0, start, paidNow = {} }) {
   const debts = expenses
     .filter((e) => isPlanned(e, start))
-    .map((e) => ({ id: e.id, name: e.name, balance: Number(e.balance), apr: Number(e.apr) || 0, min: Number(e.payment) }));
+    .map((e) => ({ id: e.id, name: e.name, balance: Number(e.balance), apr: Number(e.apr) || 0, min: Number(e.payment), statement: statementFor(e, start) }));
   if (!debts.length) return null;
   const plan = simulate(debts, { strategy, extra: Math.max(0, Number(extra) || 0), start, paidNow });
   const target = [...debts].sort(byStrategy(strategy))[0];

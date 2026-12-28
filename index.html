@@ -24,7 +24,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=20">
+  <link rel="stylesheet" href="styles.css?v=21">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -60,7 +60,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=20"></script>
+  <script type="module" src="app.js?v=21"></script>
 </head>
 <body>
   <div class="boot-error" id="bootError" role="alert" hidden>
@@ -462,6 +462,15 @@
       </div>
       <p class="sheet-detail" id="expenseDetail"></p>
 
+      <div class="stmt-box" id="stmtBox" hidden>
+        <button class="next-row" type="button" id="stmtBtn">
+          <span class="row-text"><span class="row-title" id="stmtTitle"></span><span class="row-sub" id="stmtSub"></span></span>
+          <span class="row-value" id="stmtValue"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <ul class="adj-list" id="stmtPast" aria-label="Earlier statements"></ul>
+      </div>
+
       <label class="field">
         <span class="label">Name</span>
         <input name="name" maxlength="40" autocomplete="off" placeholder="Netflix, Affirm laptop, Rent" required>
@@ -624,7 +633,7 @@
     </div>
   </dialog>
 
-  <!-- Big keypad: log a purchase, or add to or subtract from the budget -->
+  <!-- Big keypad: log a purchase, change the budget, or enter a paycheck, hours or a card statement -->
   <dialog id="padDialog" class="pad-dialog" aria-labelledby="padTitle">
     <div class="sheet pad-sheet">
       <div class="sheet-head">
@@ -639,6 +648,21 @@
       </div>
       <p class="pad-amount" id="padAmount" aria-live="polite">$0.00</p>
       <p class="pad-hint" id="padHint" hidden></p>
+      <div class="stmt-pad" id="padStmt" hidden>
+        <div class="stmt-amounts">
+          <button type="button" data-stmt="balance" aria-pressed="true"><span>Statement</span><strong id="stmtBalance"></strong></button>
+          <button type="button" data-stmt="paying" aria-pressed="false"><span>Paying</span><strong id="stmtPaying"></strong></button>
+        </div>
+        <div class="cat-chips">
+          <button type="button" id="payFull" aria-pressed="false">Pay it all</button>
+          <button type="button" id="payUsual" aria-pressed="false"></button>
+        </div>
+        <p class="stmt-result" id="stmtResult" aria-live="polite"><strong></strong><span></span></p>
+        <label class="stmt-apr" id="stmtAprRow" hidden>
+          <span>APR %</span>
+          <input id="stmtApr" inputmode="decimal" autocomplete="off" placeholder="24.99">
+        </label>
+      </div>
       <div class="cat-chips" id="padCats" role="radiogroup" aria-label="Category" hidden></div>
       <div class="pad-meta">
         <label class="sr-only" for="padNote">Note</label>

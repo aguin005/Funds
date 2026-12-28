@@ -270,7 +270,7 @@ export function crossingBills(state, m) {
   const r = periodRange(state, m);
   return [addMonths(m, -1), addMonths(m, 1)].flatMap((month) => (state.expenses || [])
     .filter((e) => e.dueDay && isActive(e, billMonth(state, e, month)))
-    .map((e) => ({ e, due: dueDate(state, e, month), month }))
+    .map((e) => ({ e: billIn(e, billMonth(state, e, month)), due: dueDate(state, e, month), month }))
     .filter(({ due }) => due >= r.start && due <= r.end));
 }
 
@@ -526,6 +526,35 @@ export function bnplEndMonth(e) {
   return k;
 }
 
+/* ---------- credit card statements ---------- */
+
+// The statement a card has due in its month m: { balance, paying }, or null.
+export const statementFor = (e, m) => (e.type === 'credit' && e.statements && e.statements[m]) || null;
+
+// What is left of a statement after a payment. That part rolls over and collects interest:
+// about a month of it at the card's APR, or null when the APR is not known.
+export function rolledOver(balance, paying, apr) {
+  const rolled = round2(Math.max(0, balance - paying));
+  if (!rolled) return { rolled, interest: 0 };
+  return { rolled, interest: apr == null || apr === '' ? null : round2((rolled * Number(apr)) / 1200) };
+}
+
+// A card's statement in its month m, with what rolls over from it, or null.
+export function statementIn(e, m) {
+  const s = statementFor(e, m);
+  return s && { ...s, ...rolledOver(s.balance, s.paying, e.apr) };
+}
+
+// A bill the way it counts in its month m. A card with a statement counts what is being paid
+// that month, and keeps its regular payment in `usual`.
+export function billIn(e, m) {
+  const s = statementFor(e, m);
+  return s ? { ...e, payment: s.paying, usual: e.payment } : e;
+}
+
+// The regular monthly payment, whatever is being paid this month.
+export const usualPayment = (e) => Number(e.usual ?? e.payment) || 0;
+
 // Budget for a month. Months without their own budget use the most recent earlier one.
 export function getBudget(budgets, m) {
   if (budgets[m] != null) return { amount: budgets[m], from: m };
@@ -543,10 +572,10 @@ const round2 = (n) => Math.round(n * 100) / 100;
 export const adjustmentsFor = (state, m) => (state.adjustments && state.adjustments[m]) || [];
 
 // Cash back a card earns in a month: its rate times the month's card spending,
-// or times the payment when spending is not given (a card paid in full each month).
+// or times the regular payment when spending is not given (a card paid in full each month).
 export function cashbackFor(e) {
   if (e.type !== 'credit' || !(e.cashback > 0)) return 0;
-  const spend = e.cardSpend > 0 ? e.cardSpend : Number(e.payment) || 0;
+  const spend = e.cardSpend > 0 ? e.cardSpend : usualPayment(e);
   return round2((spend * e.cashback) / 100);
 }
 
@@ -667,7 +696,7 @@ function monthCore(state, m) {
   const pay = payBudget(state, m);
   const base = pay ? { amount: pay.amount, from: pay.checks.some((c) => c.entered || c.estimate) ? m : null, pay } : getBudget(state.budgets, m);
   const adjust = round2(adjustmentsFor(state, m).reduce((t, a) => t + (Number(a.amount) || 0), 0));
-  const items = state.expenses.filter((e) => isActive(e, billMonth(state, e, m)));
+  const items = state.expenses.filter((e) => isActive(e, billMonth(state, e, m))).map((e) => billIn(e, billMonth(state, e, m)));
   // Cash back adds to the month's budget unless the card is set to leave it out.
   const rewards = round2(items.filter((e) => e.cashbackToBudget !== false).reduce((t, e) => t + cashbackFor(e), 0));
   return { base, adjust, rewards, items, own: round2(base.amount + adjust + rewards), total: round2(sum(items)) };
