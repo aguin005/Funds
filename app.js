@@ -4,18 +4,19 @@ import {
   moneyFormatter, numberFormat, dateText, SORTS, sortExpenses, rothYear, rothLimit,
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
+  statementFor, statementIn, rolledOver,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=20';
-import { buildRecommendations, budgetForecast } from './insights.js?v=20';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=20';
-import { renderChart } from './chart.js?v=20';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=20';
-import { suggestNames, guessType } from './suggest.js?v=20';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=20';
-import { encodeQR, byteCapacity } from './qr.js?v=20';
-import { createKeypad } from './keypad.js?v=20';
-import { enableSwipe } from './swipe.js?v=20';
+} from './logic.js?v=21';
+import { buildRecommendations, budgetForecast } from './insights.js?v=21';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=21';
+import { renderChart } from './chart.js?v=21';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=21';
+import { suggestNames, guessType } from './suggest.js?v=21';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=21';
+import { encodeQR, byteCapacity } from './qr.js?v=21';
+import { createKeypad } from './keypad.js?v=21';
+import { enableSwipe } from './swipe.js?v=21';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -67,6 +68,16 @@ const blank = () => ({
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
+// Card statements are kept on the card, by the month they are due: { 'YYYY-MM': { balance, paying } }.
+function cleanStatements(e) {
+  if (!('statements' in e)) return e;
+  const { statements, ...rest } = e;
+  const good = Object.entries(isObj(statements) ? statements : {})
+    .filter(([m, s]) => /^\d{4}-\d{2}$/.test(m) && isObj(s) && Number(s.balance) > 0 && Number(s.paying) >= 0)
+    .map(([m, s]) => [m, { balance: Number(s.balance), paying: Number(s.paying) }]);
+  return good.length ? { ...rest, statements: Object.fromEntries(good) } : rest;
+}
+
 function normalize(d) {
   const b = blank();
   if (!isObj(d)) return b;
@@ -76,7 +87,7 @@ function normalize(d) {
     budgets: isObj(d.budgets) ? d.budgets : {},
     adjustments: isObj(d.adjustments) ? d.adjustments : {},
     expenses: Array.isArray(d.expenses)
-      ? d.expenses.filter((e) => e && e.id && TYPES[e.type] && /^\d{4}-\d{2}$/.test(e.start || ''))
+      ? d.expenses.filter((e) => e && e.id && TYPES[e.type] && /^\d{4}-\d{2}$/.test(e.start || '')).map(cleanStatements)
       : [],
     paid: isObj(d.paid) ? d.paid : {},
     purchases: Array.isArray(d.purchases)
@@ -705,6 +716,7 @@ function render() {
   safely('leftover card', renderLeftoverCard);
   safely('hours', renderHoursHome);
   if (hoursDialog.open) safely('time card', renderHoursSheet);
+  if (expenseDialog.open) safely('statement', renderStatement);
   safely('up next', () => renderUpNext(s));
   safely('forecast', renderForecast);
   safely('recommendations', renderRecs);
@@ -807,6 +819,8 @@ const TIP_DO = {
     $('#planSection').scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
   },
   bill: (a) => openExpense(a.id),
+  statement: (a) => openPad('statement', { id: a.id }),
+  'pay-statement': (a) => payWholeStatement(a.id),
   type: (a) => openType(a.type),
   category: (a) => openCategory(a.id, a.limit),
   paid: (a) => payBills(a.bills),
@@ -855,6 +869,11 @@ function metaFor(e, skipped = false, late = false) {
   if (e.type === 'bnpl') {
     const left = bnplRemaining(e, bm);
     bits.push(`<span>${left === 1 ? 'Last payment' : `${left} payments left`}</span>`);
+  } else if (statementFor(e, bm)) {
+    const st = statementIn(e, bm);
+    bits.push(st.rolled > 0
+      ? `<span class="${st.interest === 0 ? '' : 'flag'}">${fmt(st.rolled)} rolls over</span>`
+      : '<span>Full statement</span>');
   } else if (cashbackFor(e) > 0 && !(e.balance > 0)) {
     bits.push(`<span>${e.cashback}% cash back</span>`);
   } else if (HAS_BALANCE.includes(e.type) && e.balance != null) {
@@ -1037,11 +1056,13 @@ function renderList(s) {
 }
 
 // Mark a bill paid for budget month `month`. While looking at the current month this also updates
-// its balance: a card or loan goes down by the payment minus a month of interest; savings go up.
+// its balance: a card or loan goes down by the payment minus a month of interest, or by the payment alone
+// when the card's statement is in; savings go up.
 // Returns the new balance, or null when it did not change.
 function markPaid(e, month) {
-  const next = view === nowMonth() ? balanceAfterPaid(e) : null;
-  (state.paid[billMonth(state, e, month)] ||= {})[e.id] = next != null ? { delta: round2(next - Number(e.balance)) } : true;
+  const bm = billMonth(state, e, month);
+  const next = view === nowMonth() ? balanceAfterPaid(e, bm) : null;
+  (state.paid[bm] ||= {})[e.id] = next != null ? { delta: round2(next - Number(e.balance)) } : true;
   if (next != null) e.balance = next;
   return next;
 }
@@ -1402,7 +1423,169 @@ function syncBuyDate() {
   $('#padToday').hidden = !other;
 }
 
+/* A card's statement: two amounts on one keypad, with what rolls over worked out as they change. */
+
+// The statement being entered. `field` is the amount the keypad types into. `mode` is how the
+// payment was chosen: 'full' and 'usual' follow the statement as it is typed, 'typed' stays as
+// entered. `carried` is what rolled over from the statement before it.
+let stmt = null;
+
+const cardById = (id) => state.expenses.find((e) => e.id === id && e.type === 'credit');
+
+function openStatementPad(id) {
+  const e = cardById(id);
+  const month = billMonth(state, e, view);
+  const had = statementFor(e, month);
+  const before = statementIn(e, addMonths(month, -1));
+  stmt = {
+    id, month, balance: had?.balance || 0, paying: had?.paying || 0, mode: 'usual', field: 'balance', apr: e.apr, carried: before?.rolled || 0,
+  };
+  // Whoever paid the last statement in full most likely does so again.
+  if (had) stmt.mode = had.paying === had.balance ? 'full' : 'typed';
+  else if (before && !before.rolled) stmt.mode = 'full';
+  $('#padTitle').textContent = e.name;
+  const due = dueDate(state, e, view);
+  $('#padHint').textContent = due ? `Statement due ${shortDate(due)}` : `${monthName(view)} statement`;
+  $('#stmtApr').value = '';
+  $('#stmtAprRow').hidden = e.apr != null;
+  $('#payUsual').textContent = `Usual ${realFmt(e.payment)}`;
+  $('#padDelete').hidden = !had;
+  pickStatementField('balance');
+}
+
+function pickStatementField(field) {
+  stmt.field = field;
+  // The first digit typed starts a new amount instead of adding to the one shown.
+  pad.set(stmt[field], { replace: true, places: moneyPlaces() });
+}
+
+function payStatement(mode) {
+  stmt.mode = mode;
+  followStatement();
+  if (stmt.field === 'paying') pickStatementField('paying');
+  else updatePad();
+}
+
+function followStatement() {
+  if (stmt.mode === 'full') stmt.paying = stmt.balance;
+  if (stmt.mode === 'usual') stmt.paying = Math.min(stmt.balance, cardById(stmt.id).payment);
+}
+
+function updateStatementPad() {
+  const typed = pad.value();
+  if (stmt.field === 'balance') {
+    stmt.balance = typed;
+    followStatement();
+  } else if (typed !== stmt.paying) {
+    stmt.paying = typed;
+    stmt.mode = 'typed';
+  }
+  for (const [key, el] of [['balance', '#stmtBalance'], ['paying', '#stmtPaying']]) {
+    const text = realFmt(stmt[key]);
+    $(el).textContent = text;
+    // Large amounts get smaller type, so every digit shows.
+    $(el).dataset.size = text.length > 11 ? 's' : text.length > 9 ? 'm' : 'l';
+    $(el).closest('button').setAttribute('aria-pressed', String(stmt.field === key));
+    $(el).closest('button').classList.toggle('is-empty', !stmt[key]);
+  }
+  const usual = cardById(stmt.id).payment;
+  $('#payUsual').hidden = stmt.balance > 0 && usual >= stmt.balance;
+  $('#payFull').setAttribute('aria-pressed', String(stmt.balance > 0 && stmt.paying === stmt.balance));
+  $('#payUsual').setAttribute('aria-pressed', String(stmt.balance > 0 && stmt.paying === usual));
+  showStatementResult();
+}
+
+// Whether interest rolls over, in words.
+function showStatementResult() {
+  const { balance, paying, apr, carried } = stmt;
+  const { rolled, interest } = rolledOver(balance, paying, apr);
+  const box = $('#stmtResult');
+  let head;
+  let body;
+  if (!(balance > 0)) {
+    head = 'Will interest roll over?';
+    body = `${carried ? `${realFmt(carried)} rolled over last time. ` : ''}Type the balance on your statement, then how much you are paying.`;
+  } else if (!rolled) {
+    head = 'Nothing rolls over';
+    body = carried
+      ? 'You are paying it all. The next statement can still show a little interest from last time.'
+      : 'You are paying the whole statement, so there is no interest on it.';
+  } else {
+    head = `${realFmt(rolled)} rolls over`;
+    if (interest == null) body = "Add the card's APR below to see the interest.";
+    else if (interest === 0) body = `No interest at ${apr}% APR.`;
+    else body = `About ${realFmt(interest)} in interest next month at ${apr}% APR. New purchases usually start to collect interest too.`;
+    if (!paying) body += ' Skipping a payment usually adds a late fee.';
+  }
+  box.className = `stmt-result ${!(balance > 0) ? '' : rolled && interest !== 0 ? 'is-rolling' : 'is-clear'}`;
+  box.querySelector('strong').textContent = head;
+  box.querySelector('span').textContent = body;
+}
+
+// Save a card's statement, or remove it when `next` is null. When the card is already marked paid
+// this month, its balance is worked out again from the new amount.
+function setStatement(e, month, next) {
+  const rec = state.paid[month]?.[e.id];
+  const redo = view === nowMonth() && isObj(rec) && typeof rec.delta === 'number' && e.balance != null;
+  if (redo) e.balance = Math.max(0, round2(Number(e.balance) - rec.delta));
+  const all = { ...e.statements };
+  if (next) all[month] = next;
+  else delete all[month];
+  if (Object.keys(all).length) e.statements = all;
+  else delete e.statements;
+  if (redo) {
+    const balance = balanceAfterPaid(e, month);
+    rec.delta = round2(balance - Number(e.balance));
+    e.balance = balance;
+  }
+}
+
+const statementSaved = ({ rolled }) => `Statement saved. ${rolled ? `${fmt(rolled)} rolls over` : 'Nothing rolls over'}`;
+
+function saveStatement() {
+  const { id, month, balance, paying, apr } = stmt;
+  if (!(balance > 0)) {
+    pickStatementField('balance');
+    $('#padError').textContent = 'Enter the balance on the statement.';
+    return;
+  }
+  if (apr != null && !(apr >= 0 && apr <= 100)) {
+    $('#padError').textContent = 'APR should be between 0 and 100.';
+    return;
+  }
+  closeDialog(padDialog);
+  withUndo(statementSaved(rolledOver(balance, paying, apr)), () => {
+    const e = cardById(id);
+    e.apr = apr;
+    setStatement(e, month, { balance, paying });
+  });
+}
+
+// From a tip: pay the rest of the statement too.
+function payWholeStatement(id) {
+  const e = cardById(id);
+  const month = e && billMonth(state, e, view);
+  const s = e && statementFor(e, month);
+  if (!s) return;
+  withUndo(`Paying the full ${fmt(s.balance)} on ${e.name}`, () => setStatement(e, month, { ...s, paying: s.balance }));
+}
+
+for (const btn of document.querySelectorAll('[data-stmt]')) btn.addEventListener('click', () => pickStatementField(btn.dataset.stmt));
+$('#payFull').addEventListener('click', () => payStatement('full'));
+$('#payUsual').addEventListener('click', () => payStatement('usual'));
+$('#stmtApr').addEventListener('input', (ev) => {
+  stmt.apr = parseNumber(ev.target.value);
+  $('#padError').textContent = '';
+  showStatementResult();
+});
+
 function updatePad() {
+  if (padMode.kind === 'statement') {
+    $('#padError').textContent = '';
+    $('#padSave').textContent = 'Save statement';
+    updateStatementPad();
+    return;
+  }
   const buf = pad.text();
   const amount = $('#padAmount');
   amount.textContent = padMode.kind === 'hours' ? `${buf || '0'} h` : realFmt(pad.value());
@@ -1428,14 +1611,19 @@ function openPad(kind, opts = {}) {
   const isBuy = kind === 'buy';
   const isPay = kind === 'paycheck';
   const isHours = kind === 'hours';
-  $('#padNote').hidden = isPay || isHours;
-  $('#padSign').hidden = isBuy || isPay || isHours;
+  const isStatement = kind === 'statement';
+  $('#padAmount').hidden = isStatement;
+  $('#padStmt').hidden = !isStatement;
+  $('#padNote').hidden = isPay || isHours || isStatement;
+  $('#padSign').hidden = isBuy || isPay || isHours || isStatement;
   $('#padCats').hidden = !isBuy;
   $('#padDate').hidden = !isBuy && !isHours;
-  $('#padHint').hidden = !isHours;
+  $('#padHint').hidden = !isHours && !isStatement;
   $('#padToBill').hidden = !isBuy || !!opts.id;
   $('#padDelete').hidden = !opts.id && !(isPay && state.paychecks[opts.date] != null);
-  if (isHours) {
+  if (isStatement) {
+    openStatementPad(opts.id);
+  } else if (isHours) {
     $('#padDate').value = opts.date || todayISO();
     syncHoursPad();
   } else if (isPay) {
@@ -1497,7 +1685,7 @@ $('#padToday').addEventListener('click', () => {
 // Typing on a keyboard works too, except while writing the note or picking a date.
 padDialog.addEventListener('keydown', (ev) => {
   if (ev.target.matches('input, textarea, select')) {
-    if (ev.key === 'Enter' && ev.target.id === 'padNote') {
+    if (ev.key === 'Enter' && ['padNote', 'stmtApr'].includes(ev.target.id)) {
       ev.preventDefault();
       $('#padSave').click();
     }
@@ -1512,6 +1700,10 @@ padDialog.addEventListener('keydown', (ev) => {
 });
 
 $('#padSave').addEventListener('click', () => {
+  if (padMode.kind === 'statement') {
+    saveStatement();
+    return;
+  }
   if (padMode.kind === 'hours') {
     const h = pad.value();
     const date = $('#padDate').value;
@@ -1572,6 +1764,11 @@ $('#padSave').addEventListener('click', () => {
 
 $('#padDelete').addEventListener('click', () => {
   closeDialog(padDialog);
+  if (padMode.kind === 'statement') {
+    const { id, month } = stmt;
+    withUndo('Statement removed', () => setStatement(cardById(id), month, null));
+    return;
+  }
   if (padMode.kind === 'hours') {
     const date = $('#padDate').value;
     withUndo(`Hours for ${shortDate(date)} removed`, () => { delete state.hours[date]; });
@@ -1633,7 +1830,46 @@ function syncTypeFields() {
   const earns = type === 'credit' && parseNumber(expenseForm.elements.cashback.value) > 0;
   expenseForm.querySelectorAll('[data-cashback]').forEach((el) => { el.hidden = !earns; });
   syncIncludeFields();
+  renderStatement();
 }
+
+// Balance and APR as last filled in, so the form can follow a statement saved while it is open.
+let filled = {};
+const fieldText = (v) => String(v ?? '');
+
+// The card's statement at the top of its form: this month's, and what earlier ones left.
+function renderStatement() {
+  const e = editingId ? cardById(editingId) : null;
+  const f = expenseForm.elements;
+  $('#stmtBox').hidden = !e || f.type.value !== 'credit';
+  if (!e) return;
+  for (const key of ['balance', 'apr']) {
+    if (f[key].value === filled[key]) f[key].value = fieldText(e[key]);
+    filled[key] = fieldText(e[key]);
+  }
+  const month = billMonth(state, e, view);
+  const st = statementIn(e, month);
+  const due = dueDate(state, e, view);
+  const paid = isPaidIn(state, e, view);
+  $('#stmtTitle').textContent = due ? `Statement due ${shortDate(due)}` : `${monthName(view)} statement`;
+  $('#stmtValue').textContent = st ? fmt(st.balance) : 'Add';
+  $('#stmtValue').classList.toggle('is-add', !st);
+  const sub = $('#stmtSub');
+  sub.classList.toggle('flag', !!st && st.rolled > 0 && st.interest !== 0);
+  if (!st) sub.textContent = 'See if interest rolls over';
+  else if (!st.rolled) sub.textContent = paid ? 'Paid in full, nothing rolls over' : 'Paying in full, nothing rolls over';
+  else {
+    const cost = st.interest == null ? '' : st.interest ? `, about ${fmt(st.interest)} in interest` : ', no interest';
+    sub.textContent = `${paid ? 'Paid' : 'Paying'} ${fmt(st.paying)}. ${fmt(st.rolled)} rolls over${cost}`;
+  }
+  const past = Object.keys(e.statements || {}).filter((m) => m < month).sort().reverse().slice(0, 6);
+  $('#stmtPast').innerHTML = past.map((m) => {
+    const s = statementIn(e, m);
+    return `<li><span class="adj-note">${esc(monthLabel(m, true))}</span><span class="stmt-was">${esc(fmt(s.balance))}<span>${s.rolled ? `${esc(fmt(s.rolled))} rolled over` : 'Paid in full'}</span></span></li>`;
+  }).join('');
+}
+
+$('#stmtBtn').addEventListener('click', () => openPad('statement', { id: editingId }));
 
 function syncIncludeFields() {
   const include = expenseForm.elements.includeMonth.checked;
@@ -1665,6 +1901,7 @@ function openExpense(id = null) {
   f.type.value = e ? e.type : 'credit';
   f.name.value = e ? e.name : '';
   f.payment.value = e ? e.payment : '';
+  filled = { balance: fieldText(e?.balance), apr: fieldText(e?.type === 'savings' ? e.apy : e?.apr) };
   f.dueDay.value = e?.dueDay ?? '';
   f.balance.value = e?.balance ?? '';
   f.apr.value = (e?.type === 'savings' ? e.apy : e?.apr) ?? '';
@@ -1764,6 +2001,7 @@ expenseForm.addEventListener('submit', (ev) => {
     e.start = addMonths(e.start, moved);
     if (e.end) e.end = addMonths(e.end, moved);
     if (e.skip) e.skip = e.skip.map((k) => addMonths(k, moved));
+    if (e.statements) e.statements = Object.fromEntries(Object.entries(e.statements).map(([k, s]) => [addMonths(k, moved), s]));
   }
 
   if (HAS_BALANCE.includes(type) || type === 'savings' || type === 'roth') {
@@ -1792,6 +2030,7 @@ expenseForm.addEventListener('submit', (ev) => {
     e.cashbackToBudget = f.cashbackToBudget.checked;
   } else {
     e.limit = null;
+    delete e.statements;
     delete e.cashback;
     delete e.cardSpend;
     delete e.cashbackToBudget;

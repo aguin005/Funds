@@ -929,11 +929,49 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   font-size: var(--fs-sm);
   font-weight: 600;
 }
-.cat-chips button[aria-checked="true"] { background: var(--lime); color: var(--lime-ink); }
+.cat-chips button[aria-checked="true"],
+.cat-chips button[aria-pressed="true"] { background: var(--lime); color: var(--lime-ink); }
 .pad-meta { display: flex; gap: 8px; }
 .pad-meta input { min-width: 0; }
 .pad-meta input[type="date"] { flex: none; width: 150px; }
 .pad-meta input.is-other-day { color: var(--lime); }
+/* A card statement: two amounts to type into, and what rolls over. */
+.stmt-pad { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.stmt-amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.stmt-amounts button {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--glass-faint);
+  color: var(--text);
+  text-align: left;
+}
+.stmt-amounts button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--lime); }
+.stmt-amounts span { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.stmt-amounts strong { overflow: hidden; font-size: var(--fs-xl); line-height: 32px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stmt-amounts strong[data-size="m"] { font-size: var(--fs-lg); line-height: 32px; }
+.stmt-amounts strong[data-size="s"] { font-size: var(--fs-xs); line-height: 32px; }
+.stmt-amounts .is-empty strong { color: var(--muted); }
+/* Room for the longest answer, so the keypad does not move while typing. */
+.stmt-result { display: grid; align-content: start; gap: 2px; min-height: 74px; margin: 0; }
+.stmt-result:has(+ .stmt-apr:not([hidden])) { min-height: 42px; }
+.stmt-result strong { font-size: var(--fs-lg); font-weight: 700; }
+.stmt-result span { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.35; }
+.stmt-result.is-clear strong { color: var(--lime); }
+.stmt-result.is-rolling strong { color: var(--red); }
+.stmt-apr { display: flex; align-items: center; gap: 12px; }
+.stmt-apr span { flex: none; color: var(--text-2); font-size: var(--fs-sm); font-weight: 600; }
+.stmt-apr input { min-width: 0; }
+.stmt-box { border-top: 1px solid var(--line); }
+.stmt-box .next-row { border-bottom: 1px solid var(--line); }
+.stmt-box .next-row .row-sub { white-space: normal; }
+.stmt-box .adj-list { border-top: 0; }
+.stmt-box .is-add { color: var(--lime); }
+.stmt-was { display: grid; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stmt-was span { color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
 .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .keypad button {
   height: 48px;
@@ -1176,6 +1214,9 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--lime); }
   .keypad button { height: 42px; font-size: var(--fs-xl); }
   .pad-meta input { padding-top: 10px; padding-bottom: 10px; }
   .cat-chips button { padding: 6px 12px; }
+  .stmt-pad { gap: 6px; }
+  .stmt-amounts button { gap: 0; padding: 6px 12px; }
+  .stmt-result { min-height: 60px; }
   .pad-sheet .btn.block { padding-top: 12px; padding-bottom: 12px; }
 }
 

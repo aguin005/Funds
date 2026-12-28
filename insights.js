@@ -4,10 +4,10 @@
 import {
   TYPES, HAS_BALANCE, OPTIONAL, monthKey, addMonths, monthDiff, monthLabel, ordinal, isoDate, addDays, daysBetween,
   startsOnPayday, periodRange, periodOf, dueDate, isPaidIn, crossingBills, paydayDates, payBudget,
-  workOn, takeHomeShare, nextHoursPay, isYearly, nextRenewal, bnplRemaining, bnplEndMonth, adjustmentsFor, cashbackFor,
+  billMonth, statementIn, usualPayment, workOn, takeHomeShare, nextHoursPay, isYearly, nextRenewal, bnplRemaining, bnplEndMonth, adjustmentsFor, cashbackFor,
   categorySummary, spendingTrend, monthSummary, payoff, duration, moneyFormatter, dateText, rothYear, rothToMax,
-} from './logic.js?v=20';
-import { goalProgress } from './plan.js?v=20';
+} from './logic.js?v=21';
+import { goalProgress } from './plan.js?v=21';
 
 const sum = (list) => list.reduce((t, e) => t + (Number(e.payment) || 0), 0);
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -242,8 +242,11 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
 
   // Debt load relative to the budget.
   const debtItems = s.items.filter((e) => TYPES[e.type]?.debt);
-  const debtPay = sum(debtItems);
-  const balanced = s.items.filter((e) => HAS_BALANCE.includes(e.type) && e.balance > 0);
+  // Regular payments, so paying a whole statement one month does not read as more debt.
+  const debtPay = debtItems.reduce((t, e) => t + usualPayment(e), 0);
+  const statement = (e) => statementIn(e, billMonth(state, e, m));
+  // A card whose statement is being paid in full costs no interest.
+  const balanced = s.items.filter((e) => HAS_BALANCE.includes(e.type) && e.balance > 0 && statement(e)?.rolled !== 0);
   const seePlan = { label: 'See payoff plan', do: 'plan' };
   if (B > 0 && debtPay > 0) {
     const share = debtPay / B;
@@ -255,6 +258,38 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
     }
   }
 
+  // Card statements: what rolls over when the whole statement is not being paid, and a nudge to
+  // enter the next one.
+  if (m === current) {
+    const cardsDue = s.items
+      .filter((e) => e.type === 'credit' && !s.paidMap[e.id])
+      .map((e) => ({ e, due: dueDate(state, e, m), st: statement(e) }));
+    for (const { e, due, st } of cardsDue.filter((x) => x.st?.rolled > 0 && x.st.interest !== 0)) {
+      const by = due ? ` by ${dayLabel(due)}` : '';
+      let body = `You are paying ${fmt(st.paying)} of a ${fmt(st.balance)} statement, so ${fmt(st.rolled)} rolls over`;
+      let action = { label: 'Change payment', do: 'statement', id: e.id };
+      if (st.interest == null) {
+        body += '. Add the card\'s APR to see what that costs.';
+        action = { label: 'Add APR', do: 'statement', id: e.id };
+      } else if (spare >= st.rolled) {
+        body += ` and adds about ${fmt(st.interest)} in interest next month. ${fc ? `About ${whole(Math.floor(spare))} should be left ${fc.payday ? 'on payday' : 'at the end of the month'}` : `You have ${fmt(spare)} left after bills`}, enough to pay the rest${by} and avoid it.`;
+        action = { label: 'Pay it all', do: 'pay-statement', id: e.id };
+      } else {
+        body += ` and adds about ${fmt(st.interest)} in interest next month. Paying the rest${by} avoids it, and anything extra lowers it.`;
+      }
+      add(st.interest >= 1 ? 'warn' : 'tip', `rolls-over-${e.id}`, `${fmt(st.rolled)} will roll over on ${e.name}`, body, { monthly: true, now: true, worth: st.interest || 0, action });
+    }
+    const t = isoDate(today);
+    const next = cardsDue
+      .filter((x) => !x.st && x.due && x.due >= t && daysBetween(t, x.due) <= 21)
+      .sort((a, b) => a.due.localeCompare(b.due))[0];
+    if (next) {
+      add('tip', 'statement', `Add ${next.e.name}'s statement`, `Enter the statement balance and how much you are paying on ${dayLabel(next.due)} to see if interest rolls over.`, {
+        now: true, action: { label: 'Add statement', do: 'statement', id: next.e.id },
+      });
+    }
+  }
+
   // Payments that do not cover interest.
   const interestOf = (e) => (e.balance * (e.apr || 0)) / 1200;
   for (const e of balanced) {
@@ -262,7 +297,7 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
     if (interest > 0 && e.payment <= interest) {
       const min = Math.ceil(interest + e.balance * 0.01);
       add('alert', `growing-${e.id}`, `${e.name} is growing`, `Interest is about ${fmt(interest)} a month, so a ${fmt(e.payment)} payment does not shrink the balance. Pay at least ${fmt(min)} to start making progress.`, {
-        monthly: true, worth: interest, action: { label: 'Raise payment', do: 'bill', id: e.id },
+        monthly: true, worth: interest, action: { label: 'Raise payment', do: statement(e) ? 'statement' : 'bill', id: e.id },
       });
     }
   }
@@ -275,14 +310,15 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
     target = [...balanced].sort(snowball
       ? (a, b) => a.balance - b.balance
       : (a, b) => (b.apr || 0) - (a.apr || 0) || a.balance - b.balance)[0];
-    const base = payoff(target.balance, target.apr, target.payment);
+    const regular = usualPayment(target);
+    const base = payoff(target.balance, target.apr, regular);
     const cost = interestOf(target);
     const costs = cost >= 1 ? `, about ${fmt(cost)} a month` : '';
     let body = snowball
-      ? `Snowball method: it is your smallest balance (${fmt(target.balance)}). Clearing it frees ${fmt(target.payment)} a month to roll into the next one.`
+      ? `Snowball method: it is your smallest balance (${fmt(target.balance)}). Clearing it frees ${fmt(regular)} a month to roll into the next one.`
       : `Avalanche method: at ${target.apr || 0}% APR it costs you the most in interest${costs}. Pay minimums on everything else.`;
     if (extra >= 10) {
-      const boosted = payoff(target.balance, target.apr, target.payment + extra);
+      const boosted = payoff(target.balance, target.apr, regular + extra);
       const sooner = base.months - boosted.months;
       const half = fc ? `half of what should be left ${fc.payday ? 'on payday' : 'at the end of the month'}` : 'half of what you have left';
       if (isFinite(base.months) && sooner >= 1) {
@@ -292,13 +328,13 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
         body += ` Adding ${fmt(extra)} a month gets it paid off in ${duration(boosted.months)}.`;
       }
     } else if (isFinite(base.months)) {
-      body += ` At ${fmt(target.payment)} a month it is paid off in ${duration(base.months)}.`;
+      body += ` At ${fmt(regular)} a month it is paid off in ${duration(base.months)}.`;
     }
     add('tip', `payoff-${target.id}`, `Pay down ${target.name} first`, body, { worth: Math.max(cost, extra), action: seePlan });
   }
 
   // Cash back versus interest on the same card.
-  for (const e of s.items.filter((x) => cashbackFor(x) > 0 && x.balance > 0 && x.apr > 0)) {
+  for (const e of balanced.filter((x) => cashbackFor(x) > 0 && x.apr > 0)) {
     const interest = interestOf(e);
     const reward = cashbackFor(e);
     if (interest >= reward) {
