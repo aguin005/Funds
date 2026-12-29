@@ -24,7 +24,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=21">
+  <link rel="stylesheet" href="styles.css?v=22">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -60,7 +60,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=21"></script>
+  <script type="module" src="app.js?v=22"></script>
 </head>
 <body>
   <div class="boot-error" id="bootError" role="alert" hidden>
@@ -278,7 +278,19 @@
           </div>
         </section>
 
-        <section aria-labelledby="recsTitle">
+        <section id="pieSection" aria-labelledby="pieTitle" hidden>
+          <h2 class="section-title" id="pieTitle">Spending by category</h2>
+          <div class="plan-head">
+            <p class="plan-big" id="pieBig"></p>
+            <p class="plan-sub" id="pieSub"></p>
+          </div>
+          <div class="pie-body" id="pieBody">
+            <div class="pie" id="pie"></div>
+            <ul class="pie-list" id="pieList"></ul>
+          </div>
+        </section>
+
+        <section id="recsSection" aria-labelledby="recsTitle">
           <h2 class="section-title" id="recsTitle">Recommendations</h2>
           <ul class="recs" id="recs"></ul>
           <button class="text-btn" id="recsHidden" type="button" hidden>Show hidden</button>

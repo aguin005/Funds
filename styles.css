@@ -19,6 +19,16 @@
   --qr-light: #fff;
   --trend-bar: #383838;
   --trend-bar-hover: #4a4a4a;
+  /* Spending categories. Any two can touch in the pie, so every pair stays apart, also for
+     color-blind eyes. 0 is for Other. */
+  --cat-0: #8c8c8c;
+  --cat-1: #b6ff3b;
+  --cat-2: #f99532;
+  --cat-3: #5471f5;
+  --cat-4: #f784c8;
+  --cat-5: #77f8e1;
+  --cat-6: #be47b8;
+  --cat-7: #de3e2d;
   --bar-solid: rgba(0, 0, 0, 0.94);
   --scrim: rgba(0, 0, 0, 0.5);
 
@@ -1063,6 +1073,44 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
 .trend-arrow.down, .trend-chg.down { color: var(--lime); }
 .trend-val { display: grid; justify-items: end; gap: 1px; }
 .trend-chg { font-size: var(--fs-xs); font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Links that jump to a section stop just above its title. */
+#recsSection, #planSection { scroll-margin-top: calc(14px + env(safe-area-inset-top)); }
+
+.pie-body {
+  display: grid;
+  grid-template-columns: min(46%, 190px) minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  margin-top: 14px;
+}
+.pie svg { display: block; width: 100%; height: auto; stroke: none; }
+.pie-slice { cursor: pointer; }
+.pie-slice path { stroke: var(--bg); stroke-width: 2; stroke-linejoin: round; }
+.pie-label { fill: var(--lime-ink); font-size: var(--fs-sm); font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+@media (max-width: 359px) {
+  .pie-body { grid-template-columns: 38% minmax(0, 1fr); gap: 14px; }
+  /* The pie is drawn smaller here, so its labels start larger. */
+  .pie-label { font-size: var(--fs-lg); }
+}
+.pie-slice, .pie-row { transition: opacity 0.2s ease; }
+.has-pick .pie-slice:not(.is-on) { opacity: 0.3; }
+.has-pick .pie-row:not(.is-on) { opacity: 0.55; }
+.pie-list { display: grid; }
+.pie-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.pie-row .row-title { overflow: hidden; line-height: 1.25; white-space: nowrap; text-overflow: ellipsis; }
+.pie-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
 
 .trend-chart { margin-top: 12px; }
 .trend-chart[hidden] { display: none; }

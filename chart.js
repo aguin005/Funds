@@ -1,5 +1,5 @@
-// Minimal line chart drawn as inline SVG, with a crosshair you can drag
-// (or move with arrow keys) to read the value at any point.
+// Charts drawn as inline SVG: a minimal line chart, with a crosshair you can drag (or move
+// with arrow keys) to read the value at any point, and a pie.
 
 const NS = 'http://www.w3.org/2000/svg';
 const PAD_TOP = 30;
@@ -181,4 +181,38 @@ export function renderChart(container, series, handlers, opts = {}) {
     }
   };
   container.onblur = () => current != null && hide();
+}
+
+const PIE = 168;
+
+/**
+ * A pie of `slices`: [{ id, share, color, label }], clockwise from the top. `share` is from
+ * 0 to 1 and `color` a CSS color. The label is written on slices with room for it.
+ */
+export function renderPie(container, slices, summary) {
+  const c = PIE / 2;
+  const at = (turn, r) => {
+    const a = (turn - 0.25) * 2 * Math.PI;
+    return `${(c + r * Math.cos(a)).toFixed(2)} ${(c + r * Math.sin(a)).toFixed(2)}`;
+  };
+  const svg = el('svg', { viewBox: `0 0 ${PIE} ${PIE}`, role: 'img', 'aria-label': summary });
+  let from = 0;
+  for (const s of slices) {
+    const to = from + s.share;
+    const g = el('g', { class: 'pie-slice', 'data-slice': s.id });
+    const shape = slices.length === 1
+      ? el('circle', { cx: c, cy: c, r: c })
+      : el('path', { d: `M${c} ${c}L${at(from, c)}A${c} ${c} 0 ${s.share > 0.5 ? 1 : 0} 1 ${at(to, c)}Z` });
+    shape.style.fill = s.color;
+    g.append(shape);
+    if (s.share >= 0.08) {
+      const [x, y] = (slices.length === 1 ? `${c} ${c}` : at((from + to) / 2, c * 0.66)).split(' ');
+      const text = el('text', { x, y, class: 'pie-label' });
+      text.textContent = s.label;
+      g.append(text);
+    }
+    svg.append(g);
+    from = to;
+  }
+  container.replaceChildren(svg);
 }

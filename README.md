@@ -21,6 +21,7 @@
   <img src="docs/screenshots/card-statement.png" width="190" alt="Chase Freedom statement of $500.00 with $300.00 being paid: $200.00 rolls over, about $4.17 in interest next month at 24.99% APR, above a large keypad">
   <img src="docs/screenshots/debt-free-plan.png" width="190" alt="Debt-free plan showing Debt-free by April 2029 with a payoff chart and paycheck plan">
   <img src="docs/screenshots/net-worth.png" width="190" alt="Net worth of $4,831.50, up $631.50 since November, with a line chart that turns dashed for the months ahead and rows for savings, Roth IRA, credit cards, loans and pay later">
+  <img src="docs/screenshots/spending-pie.png" width="190" alt="Spending by category: 42% went to Dining, $78.00 of $187.20 spent in December so far, with a pie of Dining 42%, Groceries 34% and Gas 24%">
   <img src="docs/screenshots/spending-trends.png" width="190" alt="Spending trends showing spending up 97% from November, bars for October, November and December, and Dining up 212%, Groceries down 8% and Gas new this month">
 </p>
 
@@ -77,6 +78,9 @@ When a month ends, Funds asks what to do with what is left: carry it into the ne
 
 ### Watch your net worth grow
 Your savings and Roth IRA value minus everything you owe on cards, loans and pay later plans, in one number. The chart shows how it has changed month by month and where it is headed over the next year if you keep making your payments and transfers. Tap or drag across it to see any month, and see what each kind of account adds or takes away.
+
+### See where your money goes
+**Insights** draws a pie of the month's purchases by category, with each one's amount and share beside it. Tap a slice or its row to bring it forward. A category keeps its color from month to month, and moving to another month shows that month's pie.
 
 ### See where your spending is changing
 Compare this month with last month, category by category, like "Dining up 30% from November". Mid-month, Funds compares the same number of days, so the 7th is measured against the 7th. Bars show up to six months side by side, and Recommendations point out a category that jumps.
@@ -197,7 +201,7 @@ Then open http://localhost:8000.
 
 ### Testing
 
-Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, credit card statements, everyday spending, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, and backup, transfer, hidden amounts, calendar files and offline use.
+Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, credit card statements, everyday spending and its pie, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, and backup, transfer, hidden amounts, calendar files and offline use.
 
 ### Files
 
@@ -210,7 +214,7 @@ Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwrigh
 | `insights.js` | The payday forecast, the next paycheck outlook and the recommendation rules |
 | `plan.js` | Debt-free plan, net worth, paychecks, goals and balance updates |
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
-| `chart.js` | The line charts you can drag across |
+| `chart.js` | The line charts you can drag across, and the spending pie |
 | `keypad.js` | The large keypad for amounts, statements and hours |
 | `swipe.js` | Swipe actions on list rows |
 | `suggest.js` | Common bill names and their types |
@@ -228,10 +232,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=21` in `index.html`, `app.js`, `calendar.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 21 to 22:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=22` in `index.html`, `app.js`, `calendar.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 22 to 23:
 
 ```bash
-sed -i 's/?v=21/?v=22/g' index.html app.js calendar.js insights.js plan.js && sed -i "s/funds-v21/funds-v22/; s/const V = '21'/const V = '22'/" sw.js
+sed -i 's/?v=22/?v=23/g' index.html app.js calendar.js insights.js plan.js && sed -i "s/funds-v22/funds-v23/; s/const V = '22'/const V = '23'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.
