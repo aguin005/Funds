@@ -3,20 +3,20 @@ import {
   isSkipped, paymentsBefore, bnplRemaining, bnplEndMonth, monthSummary, payoff, duration,
   moneyFormatter, numberFormat, dateText, SORTS, sortExpenses, rothYear, rothLimit,
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
-  DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingTrend, spendingHistory,
+  DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingShares, spendingTrend, spendingHistory,
   statementFor, statementIn, rolledOver,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=21';
-import { buildRecommendations, budgetForecast } from './insights.js?v=21';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=21';
-import { renderChart } from './chart.js?v=21';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=21';
-import { suggestNames, guessType } from './suggest.js?v=21';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=21';
-import { encodeQR, byteCapacity } from './qr.js?v=21';
-import { createKeypad } from './keypad.js?v=21';
-import { enableSwipe } from './swipe.js?v=21';
+} from './logic.js?v=22';
+import { buildRecommendations, budgetForecast } from './insights.js?v=22';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=22';
+import { renderChart, renderPie } from './chart.js?v=22';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=22';
+import { suggestNames, guessType } from './suggest.js?v=22';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=22';
+import { encodeQR, byteCapacity } from './qr.js?v=22';
+import { createKeypad } from './keypad.js?v=22';
+import { enableSwipe } from './swipe.js?v=22';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -726,6 +726,7 @@ function render() {
   safely('paychecks', renderPaychecks);
   safely('goals', renderGoals);
   safely('net worth', renderWorth);
+  safely('spending pie', renderPieChart);
   safely('trends', renderTrends);
   safely('breakdown', () => renderBreakdown(s));
   safely('settings', renderSettings);
@@ -809,15 +810,17 @@ function hideTip(id) {
   });
 }
 
+function showInsight(section) {
+  showTab('insights');
+  $(section).scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+}
+
 // What each tip's button does.
 const TIP_DO = {
   budget: () => openBudget(),
   bills: () => showTab('expenses', { sub: 'bills' }),
   spending: () => showTab('expenses', { sub: 'spending' }),
-  plan: () => {
-    showTab('insights');
-    $('#planSection').scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
-  },
+  plan: () => showInsight('#planSection'),
   bill: (a) => openExpense(a.id),
   statement: (a) => openPad('statement', { id: a.id }),
   'pay-statement': (a) => payWholeStatement(a.id),
@@ -2483,7 +2486,7 @@ $('#upNext').addEventListener('click', (ev) => {
 });
 $('#spentRow').addEventListener('click', () => showTab('expenses', { sub: 'spending' }));
 $('#dueRow').addEventListener('click', () => showTab('expenses', { sub: 'bills' }));
-$('#homeRecsMore').addEventListener('click', () => showTab('insights'));
+$('#homeRecsMore').addEventListener('click', () => showInsight('#recsSection'));
 
 /* ---------- debt-free plan ---------- */
 
@@ -2654,6 +2657,63 @@ function renderWorth() {
   ].filter(([, v]) => v > 0);
   $('#worthList').innerHTML = rows.map(([name, v, sign]) => `
     <li><span class="row-text"><span class="row-title">${esc(name)}</span></span><span class="row-value">${esc(sign < 0 ? `${MINUS}${fmt(v)}` : fmt(v))}</span></li>`).join('');
+}
+
+/* ---------- spending by category ---------- */
+
+const shareText = (p) => (p < 0.01 ? '<1%' : p > 0.99 && p < 1 ? '>99%' : `${Math.round(p * 100)}%`);
+
+// What the pie shows, and the category picked on it. With none picked, its words are about the largest.
+let pie = { rows: [], total: 0, when: '' };
+let pieCat = null;
+
+function renderPieChart() {
+  const now = nowMonth();
+  // A month that has not started yet has no spending, so the pie shows this month, like the trends.
+  const m = monthDiff(view, now) < 0 ? now : view;
+  pie = { ...spendingShares(state, m), when: `in ${monthName(m)}${m === now ? ' so far' : ''}` };
+  $('#pieSection').hidden = !pie.rows.length;
+  if (!pie.rows.length) return;
+  const colorOf = (r) => `var(--cat-${r.color})`;
+  renderPie($('#pie'), pie.rows.map((r) => ({ id: r.id, share: r.share, color: colorOf(r), label: shareText(r.share) })),
+    `Spending ${pie.when}: ${pie.rows.map((r) => `${r.name} ${shareText(r.share)}`).join(', ')}`);
+  $('#pieList').innerHTML = pie.rows.map((r) => `
+    <li>
+      <button class="pie-row" type="button" data-slice="${esc(r.id)}">
+        <span class="pie-dot" style="background:${colorOf(r)}"></span>
+        <span class="row-text"><span class="row-title">${esc(r.name)}</span><span class="row-sub">${esc(fmt(r.spent))}</span></span>
+        <span class="row-value">${esc(shareText(r.share))}</span>
+      </button>
+    </li>`).join('');
+  if (!pie.rows.some((r) => r.id === pieCat)) pieCat = null;
+  showSlice(pieCat);
+}
+
+// Bring one category forward, or none.
+function showSlice(id) {
+  const r = pie.rows.find((x) => x.id === id);
+  const said = r || pie.rows[0];
+  $('#pieBig').textContent = `${said.share === 1 ? 'All of it' : shareText(said.share)} went to ${said.name}`;
+  $('#pieSub').textContent = `${fmt(said.spent)}${said.share === 1 ? '' : ` of ${fmt(pie.total)}`} spent ${pie.when}`;
+  $('#pieBody').classList.toggle('has-pick', !!r);
+  for (const el of $('#pieBody').querySelectorAll('[data-slice]')) {
+    const on = !!r && el.dataset.slice === r.id;
+    el.classList.toggle('is-on', on);
+    if (el.matches('button')) el.setAttribute('aria-pressed', String(el.dataset.slice === pieCat));
+  }
+}
+
+{
+  const body = $('#pieBody');
+  const sliceAt = (ev) => ev.target.closest('[data-slice]')?.dataset.slice ?? null;
+  // Tap a slice or its row to pick it, and again to let go. A mouse shows each one it passes.
+  body.addEventListener('click', (ev) => {
+    const id = sliceAt(ev);
+    pieCat = id === pieCat ? null : id;
+    showSlice(pieCat);
+  });
+  body.addEventListener('pointerover', (ev) => { if (ev.pointerType === 'mouse') showSlice(sliceAt(ev) ?? pieCat); });
+  body.addEventListener('pointerleave', () => showSlice(pieCat));
 }
 
 /* ---------- spending trends ---------- */

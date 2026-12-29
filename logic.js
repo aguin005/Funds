@@ -615,6 +615,31 @@ export function categorySummary(state, m) {
   return [...totals.values()];
 }
 
+// A color number for each category, so a category looks the same in every month. The starting
+// categories have their own, and added ones take the free numbers in order. 0 is gray: Other,
+// and any category past the last color.
+const CATEGORY_COLORS = 7;
+function categoryColors(cats) {
+  const own = DEFAULT_CATEGORIES.filter((c) => c.id !== 'other').map((c) => c.id);
+  const used = new Set(cats.map((c) => c.id));
+  const free = [];
+  for (let n = own.length + 1; n <= CATEGORY_COLORS; n += 1) free.push(n);
+  own.forEach((id, i) => { if (!used.has(id)) free.push(i + 1); });
+  return new Map(cats.map((c) => [c.id, c.id === 'other' ? 0 : own.indexOf(c.id) + 1 || free.shift() || 0]));
+}
+
+// Each category's share of the spending in month m, largest first.
+export function spendingShares(state, m) {
+  const cats = categorySummary(state, m);
+  const colors = categoryColors(cats);
+  const total = round2(cats.reduce((t, c) => t + c.spent, 0));
+  const rows = cats
+    .filter((c) => c.spent > 0)
+    .sort((a, b) => b.spent - a.spent)
+    .map((c) => ({ id: c.id, name: c.name, spent: c.spent, share: c.spent / total, color: colors.get(c.id) }));
+  return { total, rows };
+}
+
 /* ---------- spending trends ---------- */
 
 const monthOnly = (m) => {
