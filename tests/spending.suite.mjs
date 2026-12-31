@@ -16,7 +16,7 @@ export default {
     await t.see('#spentValue', '$23.45');
     await t.see('#remaining', '$876.55');
     await t.click('#spentRow');
-    await t.see('#buyList', /Noodle cart.*Dining.*Mar 18/);
+    await t.see('#buyList', /Mar 18 Noodle cart.*Dining/);
   },
 
   async 'keeps the picked date for the next purchase, with a way back to today'(t) {

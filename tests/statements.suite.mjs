@@ -34,12 +34,14 @@ export default {
     // Saving the open form keeps it.
     await t.click('#expenseForm [type="submit"]');
     await t.see('[data-id="z"] .amt-pill', '$300.00');
-    await t.see('[data-id="z"] .item-meta', 'Due 26th$300.00 rolls over');
+    await t.see('[data-id="z"] .when', 'Mar 26');
+    await t.see('[data-id="z"] .item-meta', '$300.00 rolls over');
     await t.see('#dueValue', '$300.00');
     await t.see('#remaining', '$2,300.00');
     await t.click('#nextMonth');
     await t.see('[data-id="z"] .amt-pill', '$135.00');
-    await t.see('[data-id="z"] .item-meta', 'Due 26th$1,850 at 24%');
+    await t.see('[data-id="z"] .when', 'Apr 26');
+    await t.see('[data-id="z"] .item-meta', '$1,850 at 24%');
   },
 
   async 'Pay it all follows the statement, and is the choice next time too'(t) {
@@ -53,7 +55,8 @@ export default {
     await t.see('#toastText', 'Statement saved. Nothing rolls over');
     await t.see('#stmtSub', 'Paying in full, nothing rolls over');
     await t.click('#expenseDialog [data-close]');
-    await t.see('[data-id="z"] .item-meta', 'Due 26thFull statement');
+    await t.see('[data-id="z"] .when', 'Mar 26');
+    await t.see('[data-id="z"] .item-meta', 'Full statement');
     await t.click('#nextMonth');
     await openStatement(t);
     await t.keys('9 0 00');
@@ -166,11 +169,13 @@ export default {
   async 'a statement stays in its budget month when the due day crosses payday'(t) {
     const pay = { paySchedule: { kind: 'monthly', days: [5], startBudget: true } };
     await t.open(seed({ dueDay: 26, ...now(500, 300) }, pay), bills);
-    await t.see('[data-id="z"] .item-meta', 'Due Mar 26$200.00 rolls over');
+    await t.see('[data-id="z"] .when', 'Mar 26');
+    await t.see('[data-id="z"] .item-meta', '$200.00 rolls over');
     await t.click('[data-id="z"] [data-action="edit"]');
     await t.page.fill('[name="dueDay"]', '2');
     await t.click('#expenseForm [type="submit"]');
-    await t.see('[data-id="z"] .item-meta', 'Due Apr 2$200.00 rolls over');
+    await t.see('[data-id="z"] .when', 'Apr 2');
+    await t.see('[data-id="z"] .item-meta', '$200.00 rolls over');
     await t.saved((d) => d.expenses[0].statements, { '2031-04': { balance: 500, paying: 300 } });
   },
 };

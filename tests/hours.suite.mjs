@@ -23,7 +23,7 @@ export default {
     await t.see('#padHint', '$113.75 before taxes');
     await t.click('#padSave');
     await t.see('#toastText', 'Logged 6.5 h for Mar 18');
-    await t.see('#hoursRows', /APR4 Next paycheck6\.5 h so far, Feb 21 to Mar 20 \$113\.75before taxes/);
+    await t.see('#hoursRows', /^Apr 4 Next paycheck6\.5 h so far, Feb 21 to Mar 20 \$113\.75before taxes/);
   },
 
   async 'fills in the calendar, refusing days that cannot be'(t) {
