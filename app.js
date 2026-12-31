@@ -1474,6 +1474,8 @@ function pathRows(rows, billRow, today) {
 // After a change someone made, every row that has a new place glides there, and a new row comes in.
 // `gliding` is set for that one render: {}, or { flare: id } for a bill that was marked, whose light flares.
 let gliding = null;
+// Under a sheet that is still leaving, the change waits a moment, so that it is seen.
+const onceSeen = () => ({ delay: leaving.size ? 160 : 0, fill: 'backwards' });
 function glideRows(list, change) {
   if (!gliding || reducedMotion() || list.closest('[hidden]')) {
     change();
@@ -1488,8 +1490,8 @@ function glideRows(list, change) {
   const is = tops();
   for (const li of rows()) {
     const dy = was.get(key(li)) - is.get(key(li));
-    if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 640, easing: EASE_OUT });
-    else if (Number.isNaN(dy)) li.animate([{ transform: 'translateY(-14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'ease-out' });
+    if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 640, easing: EASE_OUT, ...onceSeen() });
+    else if (Number.isNaN(dy)) li.animate([{ transform: 'translateY(-14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'ease-out', ...onceSeen() });
     if (gliding.flare && li.dataset.id === gliding.flare) li.classList.add('is-flaring');
   }
 }
@@ -1710,7 +1712,7 @@ function renderSpending(s) {
   if (!reducedMotion() && !$('#catList').closest('[hidden]')) {
     for (const row of $('#catList').querySelectorAll('[data-cat]')) {
       const [from, to] = [barWas.get(row.dataset.cat), wide.get(row.dataset.cat)];
-      if (from != null && to && from !== to) row.querySelector('.brk-bar span').animate([{ transform: `scaleX(${from / to})` }, { transform: 'none' }], { duration: 640, easing: EASE_OUT });
+      if (from != null && to && from !== to) row.querySelector('.brk-bar span').animate([{ transform: `scaleX(${from / to})` }, { transform: 'none' }], { duration: 640, easing: EASE_OUT, ...onceSeen() });
     }
   }
   barWas = wide;
