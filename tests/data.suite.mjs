@@ -140,6 +140,13 @@ export default {
     t.ok(/DTSTART;VALUE=DATE:20310328\r\nDTEND.*\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=28\r\nSUMMARY:Orchard dues due: \$72\.00/.test(text), `calendar was ${text}`);
   },
 
+  async 'the calendar names the day of a one-time bill'(t) {
+    const once = { id: 'x', name: 'Piano tuning', type: 'other', payment: 90, dueDay: 19, start: '2031-03', recurring: false };
+    await t.open({ ...seed, expenses: [once] }, { hash: '#expenses' });
+    await t.click('#calendarBtn');
+    await t.see('#calendarDialog', /Piano tuning.*One time, Mar 19, 2031/);
+  },
+
   async 'opens with no connection after one visit'(t) {
     await t.open(seed);
     await t.page.waitForFunction(() => navigator.serviceWorker.controller);
