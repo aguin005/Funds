@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/app-icon.png" width="128" height="128" alt="Funds app icon: a lime green f on black">
+  <img src="docs/app-icon.png" width="128" height="128" alt="Funds app icon: a golden line that steps down to a sunrise">
 </p>
 
 <h1 align="center">Funds</h1>
