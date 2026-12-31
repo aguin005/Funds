@@ -36,6 +36,21 @@ export default {
     await t.saved((d) => [d.expenses[0].balance, d.paid['2031-03']?.z ?? null], [1850, null]);
   },
 
+  async 'takes a decimal comma, and going back closes the sheet'(t) {
+    await t.open(seed);
+    await t.click('[data-tab="expenses"]');
+    for (const [typed, shown] of [['12,50', '$12.50'], ['1.234,5', '$1,234.50'], ['1,234', '$1,234.00'], ['1,234.50', '$1,234.50'], ['1,234,567', '$1,234,567.00']]) {
+      await t.click('[data-id="f"] [data-action="edit"]');
+      await t.page.fill('[name="payment"]', typed);
+      await t.click('#expenseForm [type="submit"]');
+      await t.see('[data-id="f"] .amt-pill', shown);
+    }
+    await t.click('[data-id="f"] [data-action="edit"]');
+    await t.page.goBack();
+    await t.see('#brand', 'funds');
+    await t.shown('#expenseDialog', false);
+  },
+
   async 'edits a bill, then removes it from this month on'(t) {
     await t.open(seed, { hash: '#expenses' });
     await t.click('[data-id="f"] [data-action="edit"]');

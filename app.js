@@ -210,7 +210,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
 
 function parseNumber(v) {
   if (v == null) return null;
-  const clean = String(v).replace(/[^0-9.\-]/g, '');
+  // A single comma with one or two digits after it is a decimal comma: 12,50 or 1.234,56.
+  const text = String(v).replace(/^([^,]*),(\d\d?)\D*$/, (_, whole, cents) => `${whole.replace(/\./g, '')}.${cents}`);
+  const clean = text.replace(/[^0-9.\-]/g, '');
   if (clean === '' || clean === '.' || clean === '-') return null;
   const n = Number(clean);
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
@@ -267,19 +269,35 @@ $('#toastAction').addEventListener('click', () => {
   if (run) run();
 });
 
+// Notes how things stand before a change. Undo goes back to it, and keeps a setting picked since,
+// like the chart's range.
+function undoPoint() {
+  const before = JSON.stringify(state);
+  let after = {};
+  return {
+    done() { after = JSON.parse(JSON.stringify(state.settings)); },
+    back() {
+      const since = Object.entries(state.settings).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(after[k]));
+      state = normalize(JSON.parse(before));
+      Object.assign(state.settings, Object.fromEntries(since));
+    },
+  };
+}
+
 // Make a change, save it, and offer to undo it. Replaces the browser's confirm boxes.
 // `message` can be a function, to describe the result after the change.
 function withUndo(message, change) {
-  const before = JSON.stringify(state);
+  const point = undoPoint();
   const wasView = view;
   change();
   const jumped = view !== wasView;
+  point.done();
   save();
   render();
   toast(typeof message === 'function' ? message() : message, {
     label: 'Undo',
     run: () => {
-      state = normalize(JSON.parse(before));
+      point.back();
       if (jumped) view = wasView;
       save();
       render();
@@ -342,6 +360,22 @@ function settleBars() {
     keyboard = open;
   });
 }
+
+// The second tap of a quick double tap must not press what the first one just put under the finger:
+// the bill below, when marking one paid moves the list up, or a button of the sheet it opened.
+let lastTap = null;
+let finger = false;
+document.addEventListener('pointerdown', (ev) => { finger = ev.pointerType === 'touch'; }, true);
+document.addEventListener('click', (ev) => {
+  if (!ev.detail) return; // from the keyboard
+  const before = lastTap;
+  lastTap = { el: ev.target, sheet: ev.target.closest('dialog'), x: ev.clientX, y: ev.clientY, at: ev.timeStamp };
+  // A mouse counts its clicks itself.
+  if (!before || !(finger || ev.detail > 1) || ev.timeStamp - before.at > 350 || Math.hypot(ev.clientX - before.x, ev.clientY - before.y) > 24) return;
+  if (before.el.isConnected && before.sheet === lastTap.sheet) return;
+  ev.preventDefault();
+  ev.stopImmediatePropagation();
+}, true);
 
 // Draw each part of the page on its own, so one failure cannot blank everything.
 function safely(name, fn) {
@@ -525,7 +559,10 @@ document.querySelector('.view-seg').addEventListener('click', (ev) => {
 });
 
 window.addEventListener('popstate', () => {
-  if (!location.hash.startsWith('#import=')) tabFromHash();
+  if (location.hash.startsWith('#import=')) return;
+  // Going back leaves the sheet too, instead of keeping it over another screen.
+  document.querySelectorAll('dialog[open]').forEach(closeDialog);
+  tabFromHash();
 });
 
 /* ---------- hide amounts ---------- */
@@ -854,6 +891,7 @@ function render() {
   safely('leftover card', renderLeftoverCard);
   safely('hours', renderHoursHome);
   if (hoursDialog.open) safely('time card', renderHoursSheet);
+  if (budgetDialog.open) safely('budget', renderBudgetSheet);
   if (expenseDialog.open) safely('statement', renderStatement);
   safely('up next', () => renderUpNext(s));
   safely('forecast', renderForecast);
@@ -1323,7 +1361,7 @@ function payBills(bills) {
 function togglePaid(id, month = view) {
   const e = state.expenses.find((x) => x.id === id);
   if (!e) return;
-  const before = JSON.stringify(state);
+  const point = undoPoint();
   const map = (state.paid[billMonth(state, e, month)] ||= {});
   let balance = null;
   if (map[id]) {
@@ -1337,6 +1375,7 @@ function togglePaid(id, month = view) {
     balance = markPaid(e, month);
   }
   glideFrom = id;
+  point.done();
   save();
   render();
   // Always shown, so an Undo left over from an earlier change cannot take this one back too.
@@ -1345,7 +1384,7 @@ function togglePaid(id, month = view) {
   toast(`${what}${balance != null ? `. Balance ${fmt(balance)}` : ''}`, {
     label: 'Undo',
     run: () => {
-      state = normalize(JSON.parse(before));
+      point.back();
       save();
       render();
     },
@@ -1922,7 +1961,8 @@ $('#padCats').addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-cat]');
   if (!btn) return;
   padCat = btn.dataset.cat;
-  renderPadCats();
+  // Marked in place, so the button keeps the focus and typing goes on.
+  for (const b of $('#padCats').children) b.setAttribute('aria-checked', String(b === btn));
   updatePad();
 });
 
@@ -1962,6 +2002,8 @@ padDialog.addEventListener('keydown', (ev) => {
     }
     return;
   }
+  // On one of the links at the bottom, Enter presses that link.
+  if (ev.key === 'Enter' && ev.target.closest('.pad-links')) return;
   if (/^\d$/.test(ev.key)) pad.press(ev.key);
   else if (ev.key === '.' || ev.key === ',') pad.press('.');
   else if (ev.key === 'Backspace') pad.press('back');
@@ -2686,7 +2728,6 @@ $('#adjList').addEventListener('click', (ev) => {
     if (left.length) state.adjustments[view] = left;
     else delete state.adjustments[view];
   });
-  renderBudgetSheet();
 });
 
 function setBudget(value) {
@@ -3623,20 +3664,27 @@ function renderNights() {
   $('#moon').innerHTML = moonSVG(n / r.days);
 }
 
+// Words that change with a choice keep the room of the longer version, so nothing below them moves.
+function setHelp(el, on, whenOn, whenOff) {
+  el.innerHTML = `<span>${esc(on ? whenOn : whenOff)}</span>`;
+  el.dataset.other = on ? whenOff : whenOn;
+}
+
 function renderSettings() {
   renderNights();
   const { strategy, currency, lastExport } = state.settings;
   document.querySelectorAll('input[name="strategy"]').forEach((r) => { r.checked = r.value === strategy; });
-  $('#strategyHelp').textContent = strategy === 'snowball'
-    ? 'Snowball: pay off the smallest balance first for quick wins.'
-    : 'Avalanche: pay off the highest APR first to pay the least interest.';
+  setHelp($('#strategyHelp'), strategy === 'snowball',
+    'Snowball: pay off the smallest balance first for quick wins.',
+    'Avalanche: pay off the highest APR first to pay the least interest.');
   $('#currency').value = currency;
   $('#hideSwitch').checked = hidden;
   const carrying = state.settings.rollover === 'carry';
   $('#rolloverSwitch').checked = carrying;
-  $('#rolloverHelp').textContent = carrying && state.settings.rolloverFrom
-    ? `From ${monthLabel(state.settings.rolloverFrom)} on, what is left, or overspent, moves into the next month when a month ends.`
-    : 'When a month ends, what is left, or overspent, moves into the next month. When off, Home asks you each month.';
+  const from = state.settings.rolloverFrom;
+  setHelp($('#rolloverHelp'), carrying && !!from,
+    `From ${monthLabel(from || nowMonth())} on, what is left, or overspent, moves into the next month when a month ends.`,
+    'When a month ends, what is left, or overspent, moves into the next month. When off, Home asks you each month.');
   $('#paySettingSub').textContent = describeSchedule(state.paySchedule);
   $('#hoursSettingSub').textContent = workOn(state)
     ? `${fmt(state.work.rate)} an hour, time card closes on the ${ordinal(timeCardClose())}`
@@ -3705,7 +3753,8 @@ function calendarMeta(e, plan) {
     const n = plan.months.length;
     return `${n} payment${n === 1 ? '' : 's'} on the ${ordinal(e.dueDay)}, last in ${monthLabel(plan.months[n - 1], true)}`;
   }
-  return `One time, ${monthLabel(plan.months[0], true)} ${ordinal(e.dueDay)}`;
+  const [y, mo] = plan.months[0].split('-').map(Number);
+  return `One time, ${dateText(y, mo, Math.min(e.dueDay, daysInMonth(plan.months[0])), { month: 'short', day: 'numeric', year: 'numeric' })}`;
 }
 
 function openCalendar() {
@@ -3801,7 +3850,7 @@ function openImportConfirm(data, source) {
   ];
   // Nothing may lie under this sheet, or it would still cover the tabs afterwards.
   document.querySelectorAll('dialog[open]').forEach(closeDialog);
-  $('#importSummary').textContent = `${source} ${bits.join(', ')}${budget ? `, and a ${realFmt(budget)} monthly budget` : ''}. Bringing it in replaces what is on this device. You can undo right after.`;
+  $('#importSummary').textContent = `${source} ${bits.join(', ')}${budget ? `, and a ${hidden ? '••••' : moneyFormatter(next.settings.currency)(budget)} monthly budget` : ''}. Bringing it in replaces what is on this device. You can undo right after.`;
   importDialog.showModal();
 }
 
@@ -3818,7 +3867,7 @@ $('#importConfirm').addEventListener('click', () => {
 });
 
 async function exportBackup() {
-  const name = `funds-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const name = `funds-backup-${todayISO()}.json`;
   const json = JSON.stringify(state, null, 2);
   const file = new File([json], name, { type: 'application/json' });
   try {
@@ -4124,22 +4173,24 @@ $('#ranges').addEventListener('click', (ev) => {
 // Redraw a chart when its width changes (rotation, resizing, or its tab becoming visible).
 // A chart on a hidden tab measures 0 wide, and anything drawn then (say, after adding an
 // expense on another tab) comes out at the smallest size. So while it is hidden, forget the
-// width, and it is drawn again at its real size when its tab shows.
-function watchWidth(el, redraw) {
-  let width = 0;
+// width, and it is drawn again at its real size when its tab shows. `tall` is for a chart whose
+// height follows the screen's.
+function watchWidth(el, redraw, tall = false) {
+  let size = '';
   new ResizeObserver(() => {
     const w = el.clientWidth;
     if (!w) {
-      width = 0;
+      size = '';
       return;
     }
-    if (w !== width) {
-      width = w;
+    const now = `${w} ${tall ? el.clientHeight : ''}`;
+    if (now !== size) {
+      size = now;
       safely('chart', redraw);
     }
   }).observe(el);
 }
-watchWidth($('#chart'), () => { if (series) renderRidge($('#chart'), series, chartHandlers); });
+watchWidth($('#chart'), () => { if (series) renderRidge($('#chart'), series, chartHandlers); }, true);
 watchWidth($('#ridgeLand'), () => { drawRidges(); if (pie.rows.length) showSlice(pieCat); });
 watchWidth($('#pace'), () => { if (paceShown) renderForecastPlot(paceShown); });
 new ResizeObserver(skySoon).observe($('main'));

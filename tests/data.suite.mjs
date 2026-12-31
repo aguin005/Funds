@@ -30,6 +30,20 @@ export default {
     await t.saved(names, ['Orchard dues']);
   },
 
+  async 'a backup is named after today here, and shows its own currency before it comes in'(t) {
+    // 8:30 in the evening of March 31 in Chicago is already April 1 in UTC.
+    await t.open(seed, { hash: '#settings', now: '2031-04-01T01:30:00Z' });
+    const [file] = await Promise.all([t.page.waitForEvent('download'), t.click('#exportBtn')]);
+    t.ok(file.suggestedFilename() === 'funds-backup-2031-03-31.json', `the backup was named ${file.suggestedFilename()}`);
+    const euros = { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...seed, settings: { currency: 'EUR' } })) };
+    await t.page.setInputFiles('#importFile', euros);
+    await t.see('#importSummary', /a €1,270\.00 monthly budget/);
+    await t.click('#importDialog .btn[data-close]');
+    await t.click('#hideSwitch');
+    await t.page.setInputFiles('#importFile', euros);
+    await t.see('#importSummary', /a •••• monthly budget/);
+  },
+
   // Presses each tab where it shows, so anything lying over the tabs is found.
   async 'the tabs work after every way of bringing data in'(t) {
     const tabs = async (how) => {

@@ -446,6 +446,10 @@ button.stat-row:hover .row-title { color: var(--gold); }
 .row-title { font-weight: 500; }
 .row-sub { font-size: var(--fs-xs); color: var(--muted); }
 .row-sub:empty { display: none; }
+/* The other version of these words lies under them, unseen, and keeps its room. */
+.keeps-room { display: grid; }
+.keeps-room > *, .keeps-room::after { grid-area: 1 / 1; }
+.keeps-room::after { content: attr(data-other); visibility: hidden; }
 .row-value { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chev { width: 16px; height: 16px; color: var(--muted); }
 
