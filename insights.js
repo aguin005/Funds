@@ -547,7 +547,7 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
       add('tip', 'roth-debt', 'Weigh high-interest debt against your Roth IRA', `${costly.name} charges ${costly.apr}% APR, well above the roughly 7 to 10% stocks have averaged over the long run. Paying it down first usually gives the better return. Keep in mind that unused Roth IRA room does not carry over to the next year.`);
     }
     const mon = Number(m.slice(5));
-    const beforeDeadline = mon < 4 || (mon === 4 && (m !== current || today.getDate() <= 15));
+    const beforeDeadline = mon < 4 || (mon === 4 && (m !== current || isoDate(today) <= `${year}-04-15`));
     if (beforeDeadline) {
       add('tip', `roth-last-${year - 1}`, `There is still time for ${year - 1}`, `You can make ${year - 1} Roth IRA contributions until the tax deadline, usually April 15, ${year}. Tell your broker which year each contribution is for.`);
     }

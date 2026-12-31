@@ -74,6 +74,17 @@ export default {
     await t.see('#expenseDetail', /^Renews in May 2032 on the 4th/);
   },
 
+  async 'last year\'s Roth IRA tip ends with the tax deadline, also in a month that starts on payday'(t) {
+    const roth = { id: 'r', name: 'Roth IRA', type: 'roth', payment: 50, dueDay: 20, start: '2031-01', recurring: true };
+    const data = seed({ expenses: [roth], paySchedule: { ...payday, days: [10] }, rollovers: { '2031-03': { to: 'keep' } } });
+    await t.open(data, { now: '2031-04-14T10:00:00', hash: '#insights' });
+    await t.see('#recs', /There is still time for 2030/);
+    // April's budget still runs on May 3.
+    await t.open(data, { now: '2031-05-03T10:00:00', hash: '#insights' });
+    await t.see('#recs', /Max out Roth IRA/);
+    t.ok(!/still time for 2030/.test(await t.page.textContent('#recs')), 'the deadline has passed');
+  },
+
   async 'a goal counts the next transfer, and keeps its money when its account is removed'(t) {
     const data = seed({ expenses: [{ ...stash, start: '2031-01' }], goals: [{ id: 'g', name: 'Telescope', target: 3100, savingsId: 's', saved: null }] });
     await t.open(data, { hash: '#expenses' });
