@@ -184,7 +184,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   background: none;
   color: var(--muted);
 }
-.icon-btn:hover { color: var(--text); background: var(--glass-fill); }
+@media (hover: hover) { .icon-btn:hover { color: var(--text); background: var(--glass-fill); } }
 
 /* ---------- layout ---------- */
 
@@ -413,8 +413,10 @@ main {
 .moon-dark { fill: #12303f; }
 .moon-lit { fill: #ffe9c9; }
 
-.ranges { display: flex; gap: 2px; margin: 4px 0 0 -14px; }
+.ranges { position: relative; display: flex; gap: 2px; margin: 4px 0 0 -14px; }
 .ranges button {
+  position: relative;
+  z-index: 1;
   min-width: 44px;
   min-height: 40px;
   padding: 6px 14px;
@@ -424,8 +426,8 @@ main {
   color: var(--muted);
   font-size: var(--fs-sm);
 }
-.ranges button:hover { background: var(--glass-fill); color: var(--text); }
-.ranges button[aria-pressed="true"] { background: var(--glass-lens); color: var(--text); box-shadow: inset 0 1px 0 var(--hl); }
+@media (hover: hover) { .ranges button:hover { background: var(--glass-fill); color: var(--text); } }
+.ranges button[aria-pressed="true"] { color: var(--text); }
 
 /* ---------- flat rows (budget, settings) ---------- */
 
@@ -441,10 +443,10 @@ main {
   background: none;
   text-align: left;
 }
-button.stat-row:hover .row-title { color: var(--gold); }
+@media (hover: hover) { button.stat-row:hover .row-title { color: var(--gold); } }
 .row-text { flex: 1; min-width: 0; display: grid; }
 .row-title { font-weight: 500; }
-.row-sub { font-size: var(--fs-xs); color: var(--muted); }
+.row-sub { font-size: var(--fs-xs); color: var(--muted); text-wrap: balance; }
 .row-sub:empty { display: none; }
 /* The other version of these words lies under them, unseen, and keeps its room. */
 .keeps-room { display: grid; }
@@ -516,7 +518,7 @@ button.stat-row:hover .row-title { color: var(--gold); }
 /* The ground reaches a little past the words, so they never touch the buttons. */
 .item.dir-left .item-row { box-shadow: 12px 0 var(--surface); }
 .item.dir-right .item-row { box-shadow: -12px 0 var(--surface); }
-.item-row.is-settling { transition: transform 0.22s ease; }
+.item-row.is-settling { transition: transform 0.32s var(--out); }
 .item-row, .hero-head { -webkit-user-select: none; user-select: none; }
 
 /* A light for each bill. Tapping it puts it out: the bill is paid. */
@@ -544,7 +546,7 @@ button.stat-row:hover .row-title { color: var(--gold); }
   transition: transform 0.2s;
 }
 .check svg { width: 13px; height: 13px; stroke-width: 2.6; }
-.check:hover span { transform: scale(1.12); }
+@media (hover: hover) { .check:hover span { transform: scale(1.12); } }
 .check[aria-pressed="true"] span { border-color: #5d7682; background: #0b1a23; box-shadow: none; color: var(--muted); }
 .check.include span { border-style: dashed; border-color: var(--line-strong); background: none; box-shadow: none; color: var(--muted); }
 .item.is-late .check span { border-color: var(--red); background: radial-gradient(circle, var(--red) 0 3.5px, #0c2535 4.5px); box-shadow: 0 0 14px rgb(255 125 107 / 0.35); }
@@ -667,7 +669,7 @@ button.stat-row:hover .row-title { color: var(--gold); }
   background: none;
   text-align: left;
 }
-.row-main:hover .row-title { color: var(--gold); }
+@media (hover: hover) { .row-main:hover .row-title { color: var(--gold); } }
 .round-btn {
   flex: none;
   display: grid;
@@ -679,7 +681,7 @@ button.stat-row:hover .row-title { color: var(--gold); }
   background: var(--surface-2);
   color: var(--gold);
 }
-.round-btn:hover { background: var(--surface-3); }
+@media (hover: hover) { .round-btn:hover { background: var(--surface-3); } }
 .round-btn svg { width: 18px; height: 18px; stroke-width: 2.5; }
 
 dialog .sheet form { padding: 0; }
@@ -705,7 +707,7 @@ dialog .sheet form { padding: 0; }
 .leftover-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .leftover-actions .btn { flex: 1 1 auto; }
 .leftover-actions .btn:not(.primary) { background: var(--surface-3); }
-.leftover-actions .btn:not(.primary):hover { background: var(--line-strong); }
+@media (hover: hover) { .leftover-actions .btn:not(.primary):hover { background: var(--line-strong); } }
 .budget-big.is-negative { color: var(--red); }
 
 .choice-list { display: grid; border-top: 1px solid var(--line); }
@@ -720,7 +722,7 @@ dialog .sheet form { padding: 0; }
   background: none;
   text-align: left;
 }
-.choice:hover .row-title { color: var(--gold); }
+@media (hover: hover) { .choice:hover .row-title { color: var(--gold); } }
 .choice-mark {
   display: grid;
   place-items: center;
@@ -763,7 +765,7 @@ dialog .sheet form { padding: 0; }
 .breakdown { display: grid; border-top: 1px solid var(--line); }
 .breakdown li { border-bottom: 1px solid var(--line); }
 .brk-row { display: block; width: 100%; padding: 14px 0; border: 0; background: none; text-align: left; }
-.brk-row:hover .brk-name { color: var(--gold); }
+@media (hover: hover) { .brk-row:hover .brk-name { color: var(--gold); } }
 .brk-right { display: inline-flex; align-items: center; gap: 4px; }
 .brk-right .chev { margin-right: -4px; }
 .brk-top { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-md); margin-bottom: 8px; }
@@ -874,14 +876,14 @@ select {
   font-size: var(--fs-md);
   white-space: nowrap;
 }
-.btn:hover { background: var(--surface-3); }
+@media (hover: hover) { .btn:hover { background: var(--surface-3); } }
 .btn.small { padding: 7px 13px; font-size: var(--fs-sm); font-weight: 500; }
 .btn.small svg { width: 16px; height: 16px; }
 .btn.primary { background: var(--gold); color: var(--on-gold); }
-.btn.primary:hover { filter: brightness(1.08); }
+@media (hover: hover) { .btn.primary:hover { filter: brightness(1.08); } }
 .btn.block { width: 100%; padding-top: 15px; padding-bottom: 15px; font-size: var(--fs-base); }
 .btn.danger-text { background: none; color: var(--red); }
-.btn.danger-text:hover { background: var(--red-soft); }
+@media (hover: hover) { .btn.danger-text:hover { background: var(--red-soft); } }
 
 .fab {
   position: fixed;
@@ -941,10 +943,23 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   }
   dialog form,
   dialog .sheet { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
-  dialog[open] { animation: sheet-up 0.22s ease-out; }
 }
 
-@keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* A sheet comes up from the edge it stands on, and goes back there: --away is where it waits.
+   app.js moves it out, from wherever it is, and lets a finger pull it down by its top. */
+dialog { --away: translateY(18px) scale(0.98); --away-seen: 0; }
+@media (max-width: 600px) {
+  dialog { --away: translateY(calc(100% + 8px)); --away-seen: 1; }
+  dialog.screen-dialog { --away: translateX(100%); }
+}
+@media (max-width: 819px) { dialog.pad-dialog { --away: translateY(100%); --away-seen: 1; } }
+dialog[open] { animation: sheet-in 0.4s var(--out); }
+@keyframes sheet-in { from { transform: var(--away); opacity: var(--away-seen); } }
+dialog::backdrop { opacity: var(--shade, 1); animation: show 0.3s ease-out; }
+/* A closed sheet on its way out: still seen, already deaf to taps. */
+dialog.is-leaving { display: block; position: fixed; inset-block: 0; z-index: 25; pointer-events: none; }
+.shade { position: fixed; inset: 0; z-index: 24; background: var(--scrim); pointer-events: none; }
+.crest, .sheet-head, .pad-amount, .pad-hint { touch-action: none; -webkit-user-select: none; user-select: none; }
 
 /* ---------- toast ---------- */
 
@@ -969,6 +984,7 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   max-width: calc(100% - 32px);
   z-index: 30;
 }
+#toastText { text-wrap: balance; }
 .toast:not(.has-action) { padding: 10px 18px; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .toast-action {
@@ -1099,20 +1115,33 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   align-items: stretch;
 }
 .swipe-paid {
+  position: relative;
+  isolation: isolate;
   flex: 1;
   display: flex;
   align-items: center;
   gap: 8px;
   padding-left: 18px;
-  background: var(--dawn);
-  color: var(--on-gold);
+  background: linear-gradient(100deg, #35505a, #a8705a);
+  color: #ffe7c4;
   font-weight: 600;
   visibility: hidden;
+  transition: color 0.15s;
 }
-.swipe-paid svg { width: 18px; height: 18px; stroke-width: 3; }
-.swipe-btns { display: flex; visibility: hidden; margin-left: auto; }
+/* Morning comes when the row has gone far enough: let go now, and the bill is paid. */
+.swipe-paid::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--dawn); opacity: 0; transition: opacity 0.18s; }
+.is-armed .swipe-paid { color: var(--on-gold); }
+.is-armed .swipe-paid::before { opacity: 1; }
+.swipe-paid svg { width: 18px; height: 18px; stroke-width: 3; transform: scale(0.8); transition: transform 0.3s cubic-bezier(0.3, 1.9, 0.5, 1); }
+.is-armed .swipe-paid svg { transform: scale(1.15); }
+/* As wide as the row was pulled. Past the point of no return, Remove takes it all. */
+.swipe-btns { display: flex; width: max(152px, var(--pull, 0px)); visibility: hidden; margin-left: auto; }
 .swipe-btns button {
-  width: 76px;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  transition: flex-grow 0.2s var(--out);
   border: 0;
   font-weight: 600;
   font-size: var(--fs-sm);
@@ -1120,7 +1149,9 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   background: var(--surface-3);
 }
 .swipe-btns button.swipe-remove { background: var(--red); color: var(--red-ink); }
+.dir-left.is-armed .swipe-btns [data-swipe-act="edit"] { flex-grow: 0; }
 .item.dir-right .swipe-paid { visibility: visible; }
+.item.dir-right .swipe-btns { display: none; }
 .item.dir-left .swipe-btns { visibility: visible; }
 
 /* ---------- spending ---------- */
@@ -1130,7 +1161,7 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
 .cat-list { display: grid; border-top: 1px solid var(--line); }
 .cat-list li { border-bottom: 1px solid var(--line); }
 .cat-row { display: block; width: 100%; padding: 13px 0; border: 0; background: none; text-align: left; }
-.cat-row:hover .brk-name { color: var(--gold); }
+@media (hover: hover) { .cat-row:hover .brk-name { color: var(--gold); } }
 .cat-row .brk-bar span.over { background: var(--red); }
 .cat-amt { text-align: right; }
 .cat-amt.over { color: var(--red); font-weight: 500; }
@@ -1375,7 +1406,7 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   background: var(--bar);
   transition: height 0.4s ease;
 }
-.trend-bar:hover .fill { --bar: var(--trend-bar-hover); }
+@media (hover: hover) { .trend-bar:hover .fill { --bar: var(--trend-bar-hover); } }
 .trend-bar.is-current .fill { --bar: var(--gold); }
 .trend-bar.is-current { color: var(--text); }
 /* A month still in progress: striped, so it does not read as a full month. */
@@ -1406,7 +1437,7 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
 .goal-list { display: grid; border-top: 1px solid var(--line); }
 .goal-list li { border-bottom: 1px solid var(--line); }
 .goal-row { display: grid; gap: 6px; width: 100%; padding: 14px 0; border: 0; background: none; text-align: left; }
-.goal-row:hover .goal-name { color: var(--gold); }
+@media (hover: hover) { .goal-row:hover .goal-name { color: var(--gold); } }
 .goal-top { display: flex; justify-content: space-between; gap: 12px; }
 .goal-name { font-weight: 600; }
 .goal-amt { font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
@@ -1528,7 +1559,7 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--gold); }
 .home-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .home-card-actions .btn { flex: 1 1 auto; }
 .home-card-actions .btn:not(.primary) { background: var(--surface-3); }
-.home-card-actions .btn:not(.primary):hover { background: var(--line-strong); }
+@media (hover: hover) { .home-card-actions .btn:not(.primary):hover { background: var(--line-strong); } }
 
 .stats { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; }
 .stat {
@@ -1541,7 +1572,7 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--gold); }
   color: var(--text);
   text-align: left;
 }
-.stat:hover .stat-value { color: var(--gold); }
+@media (hover: hover) { .stat:hover .stat-value { color: var(--gold); } }
 .stat-label { font-size: var(--fs-sm); color: var(--muted); }
 .stat-value { font-size: 25px; font-weight: 400; line-height: 1.2; white-space: nowrap; }
 .stat-sub { font-size: var(--fs-xs); color: var(--muted); line-height: 1.25; }
@@ -1569,7 +1600,7 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--gold); }
   color: var(--text);
   text-align: left;
 }
-.next-row:hover .row-title { color: var(--gold); }
+@media (hover: hover) { .next-row:hover .row-title { color: var(--gold); } }
 .next-row .row-title { font-size: var(--fs-base); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .next-row .row-sub.flag { color: var(--red); }
 .next-row .row-value { font-size: var(--fs-base); }
@@ -1787,7 +1818,7 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--gold); }
   }
 }
 .fab { transition: scale 0.2s, filter 0.2s; }
-.fab:hover { filter: brightness(1.06); }
+@media (hover: hover) { .fab:hover { filter: brightness(1.06); } }
 .fab:active { scale: 0.92; }
 
 /* The Bills / Spending switch. */
@@ -1796,11 +1827,26 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--gold); }
 .view-seg button { transition: color 0.2s, scale 0.2s; }
 
 /* Two-way choices in sheets and the chart ranges: a lens marks the choice. */
-.seg { background: var(--glass-fill); box-shadow: var(--glass-edge); }
+.seg { position: relative; background: var(--glass-fill); box-shadow: var(--glass-edge); }
+.seg span { position: relative; transition: color 0.2s, scale 0.35s; }
 .seg input:checked + span {
   background: var(--glass-lens);
   color: var(--text);
   box-shadow: inset 0 1px 0 var(--hl), var(--shadow-lift);
+}
+@supports selector(:has(*)) {
+  .seg::before {
+    content: "";
+    position: absolute;
+    inset: 4px auto 4px 4px;
+    width: calc(50% - 6px);
+    border-radius: var(--r-pill);
+    background: var(--glass-lens);
+    box-shadow: inset 0 1px 0 var(--hl), var(--shadow-lift);
+    transition: transform 0.5s cubic-bezier(0.3, 1.3, 0.5, 1);
+  }
+  .seg:has(label:last-child input:checked)::before { transform: translateX(calc(100% + 4px)); }
+  .seg input:checked + span { background: none; box-shadow: none; }
 }
 
 /* Cards on the page. */
@@ -1812,19 +1858,21 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--gold); }
 
 /* Buttons. */
 .btn { background: var(--glass-fill); box-shadow: inset 0 1px 0 var(--hl-soft); }
-.btn:hover { background: var(--glass-fill-2); }
+@media (hover: hover) { .btn:hover { background: var(--glass-fill-2); } }
 .btn.primary {
   background: var(--dawn);
   box-shadow: inset 0 1px 0 var(--hl-dawn), var(--glow-soft);
 }
 .btn.danger-text { background: none; box-shadow: none; }
-.btn.danger-text:hover { background: var(--red-soft); }
+@media (hover: hover) { .btn.danger-text:hover { background: var(--red-soft); } }
 .home-card-actions .btn:not(.primary),
 .leftover-actions .btn:not(.primary) { background: var(--glass-fill-2); }
-.home-card-actions .btn:not(.primary):hover,
-.leftover-actions .btn:not(.primary):hover { background: var(--hl); }
+@media (hover: hover) {
+  .home-card-actions .btn:not(.primary):hover,
+  .leftover-actions .btn:not(.primary):hover { background: var(--hl); }
+}
 .round-btn { background: var(--glass-fill); box-shadow: inset 0 1px 0 var(--hl-soft); }
-.round-btn:hover { background: var(--glass-fill-2); }
+@media (hover: hover) { .round-btn:hover { background: var(--glass-fill-2); } }
 .btn, .round-btn, .ranges button { transition: background 0.15s, scale 0.15s; }
 .btn:active, .round-btn:active { scale: 0.97; }
 
@@ -1835,6 +1883,23 @@ textarea { background-color: var(--glass-fill); }
 .keypad button:active { scale: 0.96; }
 .chips input:not(:checked) + span { background: var(--glass-fill); }
 .switch-row input::after { box-shadow: var(--shadow-knob); }
+
+/* Everything that takes a tap answers the finger at once, and lets go slowly, like the keys. A row
+   under a sliding finger stays bright. */
+.stat, .stat-row, .row-main, .next-row, .title-link, .choice, .list-toggle button, .brk-row, .cat-row, .goal-row,
+.item-main, .ridge-pick b, .pie-row, .text-btn, .day-btn, .month-label, .carry-btn, .cal-item, summary { transition: opacity 0.35s; }
+:is(.stat, .stat-row, .row-main, .next-row, .title-link, .choice, .list-toggle button, .brk-row, .cat-row, .goal-row,
+  .ridge-pick b, .pie-row, .text-btn, .day-btn, .month-label, .carry-btn, .cal-item, summary):active,
+.item:not(.dir-left, .dir-right) .item-main:active { opacity: 0.5; transition: none; }
+.icon-btn, .eye-btn, .toggle-chip, .chips span, .cat-chips button, .suggest button, .cal-day, .stmt-amounts button,
+.toast-action, .trend-bar { transition: scale 0.35s, background 0.35s, color 0.2s; }
+.check span { transition: transform 0.2s, scale 0.35s; }
+:is(.toggle-chip, .chips span, .cat-chips button, .suggest button, .cal-day:enabled, .stmt-amounts button, .toast-action,
+  .trend-bar, .seg span, .ranges button):active { scale: 0.94; transition-duration: 0s; }
+:is(.icon-btn, .eye-btn):active { scale: 0.88; background: var(--glass-fill-2); color: var(--text); transition-duration: 0s; }
+.check:active span { scale: 0.8; transition-duration: 0s; }
+.swipe-btns button:active { filter: brightness(1.15); }
+a, label, select, summary, .big { -webkit-tap-highlight-color: transparent; }
 
 /* Sheets: thick glass over a dimmed page. On phones they float a little above the edge. */
 dialog {
