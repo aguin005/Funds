@@ -113,7 +113,7 @@ Earn 3% back on a card? Funds adds it to your budget. Got a bonus or a surprise 
 Export due dates to your phone's calendar as repeating events with reminders, including yearly renewals.
 
 ### Your budget on your iPhone Home Screen
-A Claude widget for iPhone and iPad shows what's left until payday, how much you can spend a day and the days of the pay period. In **Settings**, tap **Copy for widget** and paste the text to Claude, and Claude updates the widget with your new number. The copy always has the real amount, even with amounts hidden.
+A Claude widget for iPhone and iPad shows what's left until payday, how much you can spend a day and the days of the pay period, under a night sky where the sun comes up a little more each day. In **Settings**, tap **Copy for widget** and paste the text to Claude, and Claude updates the widget with your new number. The copy always has the real amount, even with amounts hidden.
 
 ### Private by design
 Tap the big number to hide every amount when you are in public. Move your data to a new phone with a QR code: the data travels inside the code and is never uploaded.
