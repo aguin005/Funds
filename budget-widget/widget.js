@@ -32,10 +32,10 @@ const count = (n, one, many = one + "s") => n + " " + (+n === 1 ? one : many);
 const midnights = (now, n = 3) => Array.from({ length: n }, (_, i) => { const d = new Date(now); return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + i + 1).getTime() + 1000, state: {} }; });
 
 const P = (light, dark) => ({ light, dark }), LEFT = { maxWidth: "infinity", frameAlign: "leading" };
-// The colors of Funds, which is dark only: black ground, white ink, gray labels, lime for what moves, red when over budget.
-const FUNDS = { bg: "#000000", surface: "#1A1A1A", tile: "#2F2F2F", text: "#FFFFFF", muted: "#8C8C8C", lime: "#B6FF3B", red: "#FF5A5A" };
-const S = system({ ground: P(FUNDS.bg, FUNDS.bg), well: P(FUNDS.surface, FUNDS.surface), ink: P(FUNDS.text, FUNDS.text), gray: P(FUNDS.muted, FUNDS.muted), accent: P(FUNDS.lime, FUNDS.lime), muted: P(FUNDS.muted, FUNDS.muted) });
-const { t, second, box } = S;
+// The colors of Funds, which is dark only: the pay period is one night, and the sun comes up on payday. Light ink, gold for what moves, red when over budget.
+const FUNDS = { top: "#06131D", mid: "#0F4056", low: "#2C6072", land: "#050D13", text: "#F3F6F7", soft: "#C6D3D9", gold: "#FFCF9B", sun: "#FFF3DC", red: "#FF8A7A" };
+const S = system({ ground: P(FUNDS.land, FUNDS.land), ink: P(FUNDS.text, FUNDS.text), gray: P(FUNDS.soft, FUNDS.soft), accent: P(FUNDS.gold, FUNDS.gold), muted: P(FUNDS.soft, FUNDS.soft) });
+const { t, second } = S;
 const quietText = (s, font = 13, o = {}) => t(s, font, "regular", { color: S.muted, ...o });
 
 // The payday of a month, and the pay period that holds today.
@@ -66,17 +66,32 @@ function budget(ctx, per) {
 const labelOf = (b, ctx, long) => !b.ok ? (long ? "Left until payday" : "Left to spend") : b.over ? "Over budget" : b.fresh ? (long ? "Left until payday" : "Left to spend") : "Left on " + sayDay(b.at, ctx.locale, { month: "short", day: "numeric" });
 const heroOf = (b, ctx, font, long) => VStack({ align: "leading", spacing: 2, ...LEFT },
   t(labelOf(b, ctx, long), 15, "regular", { color: S.gray, minScale: 0.8 }),
-  t(b.ok ? bigMoney(b.left, ctx.locale) : "–", font, "bold", { contentTransition: "numericText", accentable: true, privacy: true, minScale: font < 34 ? 0.8 : 1, color: b.over ? FUNDS.red : S.ink }));
+  t(b.ok ? bigMoney(b.left, ctx.locale) : "–", font, font > 34 ? "light" : "regular", { contentTransition: "numericText", accentable: true, privacy: true, minScale: font < 34 ? 0.8 : 1, color: b.over ? FUNDS.red : S.ink }));
 // "$17.92 a day" and "for 23 days", as Funds words it; on the last day, all of it is for today.
 const dayLines = (b, per, ctx) => !b.ok ? ["Not sent yet", "from Funds"] : b.over ? ["Payday in", count(per.n, "day")] : per.n === 1 ? [money(b.left, ctx.locale), "for today"] : [money(b.perDay, ctx.locale) + " a day", "for " + count(per.n, "day")];
-const dayColumn = (b, per, ctx) => { const [a, c] = dayLines(b, per, ctx); return VStack({ align: "trailing", spacing: 2 }, t(a, 15, "semibold", { privacy: b.ok && !b.over, fixedSize: true }), second(c, 15, { fixedSize: true })); };
+const dayColumn = (b, per, ctx) => { const [a, c] = dayLines(b, per, ctx); return VStack({ align: "trailing", spacing: 6 }, t(a, 15, "semibold", { privacy: b.ok && !b.over, fixedSize: true }), second(c, 15, { fixedSize: true })); };
 
 // The pay period as a strip of days: filled for each day so far, today ringed. Its height follows from its width.
 const GAP = 0.3, dotsH = (w, len, columns) => { const r = Math.ceil(len / columns), d = w / (columns + (columns - 1) * GAP); return (r + (r - 1) * GAP) * d; };
-const strip = (per, columns, w) => Dots({ data: Array.from({ length: per.len }, (_, k) => (k <= per.i ? 1 : 0)), columns, gap: GAP, color: S.accent, today: per.i, maxWidth: "infinity", height: dotsH(w, per.len, columns), label: "Days of this pay period" });
+const strip = (per, columns, w) => Dots({ data: Array.from({ length: per.len }, (_, k) => (k <= per.i ? 1 : 0)), columns, gap: GAP, color: S.accent, empty: { color: FUNDS.text, opacity: 0.2 }, today: per.i, maxWidth: "infinity", height: dotsH(w, per.len, columns), label: "Days of this pay period" });
 const ends = (per, locale) => HStack({ spacing: 8, ...LEFT }, quietText(sayDay(per.start, locale, { month: "short", day: "numeric" })), Spacer({ minLength: 8 }), quietText("Payday " + sayDay(per.next, locale)));
 
-// The pay period as a calendar: days gone filled, today ringed, payday on a tile.
+// The scene. The ground is sky down to the horizon and land under it: iOS takes it away on a tinted Home Screen, and the words stay readable.
+const channels = c => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16));
+const mix = (a, b, k) => { const y = channels(b); return "#" + channels(a).map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join(""); };
+const STEP = 4, skyAt = k => k < 0.6 ? mix(FUNDS.top, FUNDS.mid, k / 0.6) : mix(FUNDS.mid, FUNDS.low, (k - 0.6) / 0.4);
+const groundOf = (height, horizon) => { const n = Math.round(height / STEP); return { linear: Array.from({ length: n + 1 }, (_, k) => { const y = (k / n) * height; return y < horizon ? skyAt(y / horizon) : FUNDS.land; }) }; };
+const pin = (x, y, node) => ZStack({ align: "topLeading", offset: { x, y } }, node);
+// The sun stands on the horizon where payday is. It shows as much as the share of the pay period that is over: only a glow on the first day, half the sun on the last.
+function scene(per, width, horizon, x, r) {
+  const rise = per.len > 1 ? per.i / (per.len - 1) : 0, edge = (Math.asin(1 - rise) * 180) / Math.PI, R = Math.round(r * 1.9);
+  return ZStack({ align: "topLeading", maxWidth: "infinity", maxHeight: "infinity", frameAlign: "topLeading" },
+    pin(x - R, horizon - R, Path({ d: [["A", 0.5, 0.5, 0.5, 180, 360], ["Z"]], width: 2 * R, height: 2 * R, opacity: 0.35 + 0.65 * rise, fill: { radial: ["#FFC078CC", "#FFAB6699", "#E98A5C4D", "#E98A5C1A", "#E98A5C00"], radius: R } })),
+    rise ? pin(x - r, horizon - r, Path({ d: [["A", 0.5, 2 - rise, 1, 180 + edge, 360 - edge], ["Z"]], width: 2 * r, height: r, fill: FUNDS.sun, label: "The sun rises as payday gets closer" })) : null,
+    pin(0, horizon - 1, Rectangle({ width, height: 2, fill: { linear: ["#FFCF9B66", FUNDS.gold], from: "leading", to: "trailing" } })));
+}
+
+// The pay period as a calendar: days gone on a pale circle, today ringed, payday in gold.
 function calendar(ctx, per, cell, gap) {
   const lead = (partsOf(per.start).weekday - WEEK_START + 7) % 7, days = [...Array(lead).fill(null)];
   for (let d = per.start; d <= per.next; d++) days.push(d);
@@ -85,20 +100,20 @@ function calendar(ctx, per, cell, gap) {
   const one = d => {
     if (d === null) return Rectangle({ fill: "clear", ...size });
     const n = String(partsOf(d).n);
-    if (d === per.next) return t(n, 15, "bold", { ...size, textAlign: "center", color: S.accent, background: FUNDS.tile, cornerRadius: cell / 3 });
+    if (d === per.next) return t(n, 15, "bold", { ...size, textAlign: "center", color: S.accent, background: { color: FUNDS.gold, opacity: 0.2 }, cornerRadius: cell / 3 });
     if (d === per.today) return ZStack(size, Circle({ stroke: S.accent, lineWidth: 2 }), t(n, 15, "bold", { color: S.accent }));
-    if (d < per.today) return t(n, 15, "semibold", { ...size, textAlign: "center", color: S.ground, background: S.accent, clip: "circle" });
+    if (d < per.today) return t(n, 15, "regular", { ...size, textAlign: "center", background: { color: FUNDS.text, opacity: 0.12 }, clip: "circle" });
     return t(n, 15, "regular", { ...size, textAlign: "center" });
   };
   const rows = [];
   for (let k = 0; k < days.length; k += 7) rows.push(HStack({ spacing: gap }, days.slice(k, k + 7).map(one)));
-  return VStack({ align: "leading", spacing: Math.round(gap * 0.75), label: "Calendar of this pay period" },
+  return VStack({ align: "leading", spacing: 8, label: "Calendar of this pay period" },
     HStack({ spacing: gap }, letters.map(l => t(l, 13, "semibold", { color: S.gray, width: cell, textAlign: "center" }))), rows);
 }
 
 // Four numbers in a grid: a day, a week, days to payday, and weekends left (or, beside the calendar, which shows weekends, the payday date for its tile).
 function facts(ctx, per, b, withCalendar) {
-  const cell = (label, value, isMoney) => VStack({ align: "leading", spacing: 2, ...LEFT }, second(label, 15), t(value, 28, "semibold", { monospacedDigit: true, minScale: 0.8, privacy: isMoney && b.ok }));
+  const cell = (label, value, isMoney) => VStack({ align: "leading", spacing: 2, ...LEFT }, second(label, 15), t(value, 28, "regular", { minScale: 0.8, privacy: isMoney && b.ok }));
   const week = b.ok && !b.over ? money(Math.floor(b.perDay * Math.min(7, per.n) * 100) / 100, ctx.locale) : b.ok ? money(0, ctx.locale) : "–";
   return Grid({ hSpacing: 16, vSpacing: 16, ...LEFT },
     GridRow(cell("A day", b.ok ? money(b.perDay, ctx.locale) : "–", true), cell(per.n < 7 ? "Until payday" : "A week", week, true)),
@@ -123,21 +138,25 @@ widget = {
   timeline(ctx) { return midnights(ctx.now); },
   relevantNow(ctx) { const per = period(ctx); return per.i === 0 || !budget(ctx, per).ok; },
   render(ctx) {
-    const f = ctx.family, per = period(ctx), b = budget(ctx, per), root = { ...S.root, design: "rounded", align: "leading", spacing: 0 }, w = ctx.width - 40, h = ctx.height - 40;
-    if (f === "small") {
-      const line = !b.ok ? "Not sent yet" : b.over ? "Payday in " + count(per.n, "day") : per.n === 1 ? money(b.left, ctx.locale) + " today" : money(b.perDay, ctx.locale) + " a day";
-      return VStack(root, heroOf(b, ctx, 28, false), Spacer({ minLength: 8 }), strip(per, 11, w), Spacer({ minLength: 6, maxHeight: 6 }), second(line, 13, { ...LEFT, privacy: b.ok && !b.over, minScale: 0.7 }));
+    const f = ctx.family, W = ctx.width, H = ctx.height, per = period(ctx), b = budget(ctx, per), w = W - 40, wide = f === "extraWide";
+    // The horizon in each size, and the sun on it: its place and its radius. In the wide size the horizon runs between 2 rows of the calendar.
+    const [horizon, r] = { small: [97, 20], medium: [104, 34], large: [160, 54], extraLarge: [108, 42], extraWide: [184, 54] }[f];
+    const column = wide ? (w - 32) / 2 : w, x = 20 + column - r - (wide ? 16 : 0);
+    const page = words => ZStack({ ...S.root, padding: 0, fullBleed: true, align: "topLeading", containerBackground: groundOf(H, horizon) }, scene(per, W, horizon, x, r), words);
+    const sky = node => VStack({ align: "leading", spacing: 0, height: horizon - 20, ...LEFT, frameAlign: "topLeading" }, node);
+    const rows = (...kids) => page(VStack({ align: "leading", spacing: 0, padding: 20, ...FULL }, kids));
+    const under = [Spacer({ minLength: 8, maxHeight: 8 }), strip(per, per.len, column), Spacer({ minLength: 6, maxHeight: 6 }), ends(per, ctx.locale)];
+    if (f === "small") { const [a, c] = dayLines(b, per, ctx); return rows(sky(heroOf(b, ctx, 28, false)), Spacer({ minLength: 4 }), VStack({ align: "leading", spacing: 6, ...LEFT }, t(a, 13, "semibold", { privacy: b.ok && !b.over, minScale: 0.7 }), second(c, 13))); }
+    if (f === "medium") return rows(sky(top(ctx, per, b, 34, true)), under);
+    if (f === "large") return rows(sky(top(ctx, per, b, 48, false)), under, Spacer({ minLength: 8 }), facts(ctx, per, b, false));
+    if (wide) {
+      const cell = Math.min(40, Math.floor((column - 6 * 8) / 7), Math.floor((H - 40 - 16 - 6 * 8) / 6));
+      return page(HStack({ align: "top", spacing: 32, padding: 20, ...FULL },
+        VStack({ align: "leading", spacing: 0, ...FULL }, sky(top(ctx, per, b, 48, false)), Spacer({ minLength: 8 }), facts(ctx, per, b, true)),
+        VStack({ align: "leading", spacing: 0, ...FULL }, calendar(ctx, per, cell, 8), Spacer({ minLength: 0 }))));
     }
-    if (f === "medium") return VStack(root, top(ctx, per, b, 34, true), Spacer({ minLength: 12 }), strip(per, per.len, w), Spacer({ minLength: 6, maxHeight: 6 }), ends(per, ctx.locale));
-    if (f === "extraWide") {
-      const cw = (w - 32) / 2, cell = Math.min(40, Math.floor((cw - 6 * 8) / 7), Math.floor((h - 22 - 5 * 6) / 6));
-      return HStack({ ...root, align: "top", spacing: 32 },
-        VStack({ align: "leading", spacing: 0, ...FULL }, top(ctx, per, b, 48, false), Spacer({ minLength: 16 }), facts(ctx, per, b, true)),
-        VStack({ align: "leading", spacing: 0, ...FULL }, calendar(ctx, per, cell, 8), Spacer({ minLength: 0 })));
-    }
-    if (f === "large") return VStack(root, top(ctx, per, b, 48, false), Spacer({ minLength: 16 }), strip(per, per.len, w), Spacer({ minLength: 6, maxHeight: 6 }), ends(per, ctx.locale), Spacer({ minLength: 20 }), facts(ctx, per, b, false));
     const cell = Math.min(34, Math.floor((w - 6 * 10) / 7));
-    return VStack(root, top(ctx, per, b, 48, false), Spacer({ minLength: 16 }), calendar(ctx, per, cell, 10), Spacer({ minLength: 20 }), facts(ctx, per, b, true));
+    return rows(sky(top(ctx, per, b, 48, false)), Spacer({ minLength: 10, maxHeight: 10 }), calendar(ctx, per, cell, 10), Spacer({ minLength: 12 }), facts(ctx, per, b, true));
   },
   extraWide: ctx => widget.render(ctx),
   lockScreen: {

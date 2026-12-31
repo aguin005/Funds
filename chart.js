@@ -1,7 +1,7 @@
 // Charts drawn as inline SVG: the money ridge on Home, a minimal line chart (both with a line you
 // can drag, or move with arrow keys, to read any point), the category ridges, the payday forecast
 // and a pie.
-import { W, curve, ground, farHills } from './sky.js?v=23';
+import { W, curve, ground, farHills } from './sky.js?v=24';
 
 const NS = 'http://www.w3.org/2000/svg';
 const PAD_TOP = 30;
@@ -147,7 +147,7 @@ export function renderChart(container, series, handlers, opts = {}) {
     dot.setAttribute('cy', y(p.value));
     tag.textContent = p.label;
     // Keep the date label inside the chart.
-    const half = Math.min(60, p.label.length * 3.6);
+    const half = tag.getComputedTextLength() / 2 + 8;
     tag.setAttribute('x', Math.min(w - half, Math.max(half, x)));
     cross.setAttribute('visibility', 'visible');
     handlers.onScrub(i);
@@ -164,17 +164,34 @@ export function renderChart(container, series, handlers, opts = {}) {
   scrub(container, { n, marker: series.marker, indexAt, show, hide });
 }
 
+const REST = 140; // ms a finger rests before it reads the chart
+
 // Reads a chart by finger, mouse or arrow keys. `indexAt` turns a place in the chart into a point.
+// A finger that goes up or down at once is scrolling the page, and the chart stays as it is. One
+// that rests or goes sideways reads, and the page stays still until it lifts.
 function scrub(container, { n, marker, indexAt, show, hide }) {
   let current = null;
   const pick = (i) => { current = i; show(i); };
   const end = () => { if (current != null) { current = null; hide(); } };
   const at = (ev) => pick(indexAt(ev.clientX - container.getBoundingClientRect().left));
-  container.onpointerdown = at;
-  container.onpointermove = (ev) => { if (ev.pointerType === 'mouse' || ev.buttons || ev.pressure > 0) at(ev); };
-  container.onpointerleave = end;
-  container.onpointercancel = end;
-  container.onpointerup = (ev) => { if (ev.pointerType !== 'mouse') end(); };
+  let finger = null;
+  const read = (ev) => { clearTimeout(finger.rest); finger.reads = true; at(ev); };
+  const lift = () => { clearTimeout(finger?.rest); finger = null; end(); };
+  container.onpointerdown = (ev) => {
+    if (ev.pointerType === 'mouse') { at(ev); return; }
+    if (!ev.isPrimary) return;
+    finger = { x: ev.clientX, y: ev.clientY, reads: false, rest: setTimeout(() => read(ev), REST) };
+  };
+  container.onpointermove = (ev) => {
+    if (ev.pointerType === 'mouse') { at(ev); return; }
+    if (!finger || !ev.isPrimary) return;
+    const across = Math.abs(ev.clientX - finger.x);
+    if (finger.reads || (across > 6 && across > Math.abs(ev.clientY - finger.y))) read(ev);
+  };
+  container.ontouchmove = (ev) => { if (finger?.reads && ev.cancelable) ev.preventDefault(); };
+  container.onpointerleave = lift;
+  container.onpointercancel = lift;
+  container.onpointerup = (ev) => { if (ev.pointerType !== 'mouse') lift(); };
   container.onkeydown = (ev) => {
     if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
       ev.preventDefault();
@@ -191,6 +208,7 @@ function scrub(container, { n, marker, indexAt, show, hide }) {
 
 const RIDGE_TOP = 40;
 const RIDGE_FOOT = 54;
+const WORDS = 34; // the words above reach this far down into the drawing
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const drawn = new WeakMap(); // the values each ridge shows now, so a change can move from them
 
@@ -218,9 +236,9 @@ export function renderRidge(container, series, handlers) {
   // The horizon the sun climbs over: the farthest hill or the ridge itself, whichever is higher.
   const sunX = w * (340 / W);
   const horizon = Math.min(RIDGE_TOP + (60 / 206) * (low - RIDGE_TOP), y(goal[Math.round(((sunX - edge) / (w - edge * 2)) * (n - 1))]));
-  const hills = farHills(w, RIDGE_TOP, low - RIDGE_TOP, h);
+  const hills = farHills(w, RIDGE_TOP, low - RIDGE_TOP, low + 20);
   const lights = series.points.map((p, i) => (p.mark || series.mode === 'line' ? `<g class="ridge-light ${p.mark || ''}" data-i="${i}"><circle r="2.6"/></g>` : '')).join('');
-  const zero = min < 0 ? `<line class="chart-zero" x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}"/><text class="chart-axis" x="24" y="${y(0) - 6}">${series.zeroLabel}</text>` : '';
+  const zero = min < 0 ? `<line class="chart-zero" x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}"/><text class="chart-axis" x="24" y="${y(0) < WORDS + 6 ? y(0) + 17 : y(0) - 6}">${series.zeroLabel}</text>` : '';
   container.innerHTML = `
     <svg class="ridge-svg${short ? ' is-short' : ''}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img">
       <defs>
@@ -237,7 +255,7 @@ export function renderRidge(container, series, handlers) {
       <path class="far-dark" d="${hills[0]}"/>
       <g class="ridge-front">
         <path class="rim-glow" filter="url(#rsoft)"/><path class="ridge-land" fill="url(#rnear)"/>${zero}<path class="rim"/>${lights}
-        <g class="ridge-here" visibility="hidden"><path class="ridge-beam" d="M0 -6V-46"/><circle class="ridge-halo" r="11"/><circle class="ridge-dot" r="4"/></g>
+        <g class="ridge-here" visibility="hidden"><path class="ridge-beam"/><circle class="ridge-halo" r="11"/><circle class="ridge-dot" r="4"/></g>
       </g>
     </svg>`;
   const svg = container.firstElementChild;
@@ -248,13 +266,16 @@ export function renderRidge(container, series, handlers) {
   let picked = null;
   const paint = () => {
     const line = curve([[-20, y(series.mode === 'step' ? series.start : shown[0])], ...shown.map((v, i) => [x(i), y(v)]), [w + 20, y(shown[n - 1])]]);
-    $('.ridge-land').setAttribute('d', ground(line, w + 20, h));
+    $('.ridge-land').setAttribute('d', ground(line, w + 20, h + 2));
     $('.rim').setAttribute('d', line);
     $('.rim-glow').setAttribute('d', line);
     for (const g of svg.querySelectorAll('.ridge-light')) g.setAttribute('transform', `translate(${x(+g.dataset.i)} ${y(shown[+g.dataset.i])})`);
     const i = picked ?? series.marker;
     here.setAttribute('visibility', i == null ? 'hidden' : 'visible');
-    if (i != null) here.setAttribute('transform', `translate(${x(i)} ${y(shown[i])})`);
+    if (i != null) {
+      here.setAttribute('transform', `translate(${x(i)} ${y(shown[i])})`);
+      $('.ridge-beam').setAttribute('d', `M0 -6V${-Math.max(6, Math.min(46, y(shown[i]) - WORDS))}`);
+    }
   };
 
   // A purchase or a changed bill moves the land from where it was.
@@ -308,7 +329,7 @@ export function renderRidges(container, rows, last) {
   container.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${rows.map((r, i) => {
     const base = RIDGE_UP + i * RIDGE_ROW;
     const line = curve(bumps[i].map((v, k) => [(k / steps) * w, base - (v / tallest) * RIDGE_PEAK - 1]));
-    const fill = mix([69, 105, 117], [15, 33, 43], rows.length === 1 ? 0.4 : i / (rows.length - 1));
+    const fill = mix([69, 105, 117], [15, 33, 43], rows.length === 1 ? 1 : i / (rows.length - 1));
     return `<g class="spend-ridge" data-slice="" style="--i:${i}"><path d="${line}L${w} ${h}L0 ${h}Z" fill="${fill}"/><path class="spend-edge" d="${line}"/></g>`;
   }).join('')}</svg>`;
   container.querySelectorAll('.spend-ridge').forEach((g, i) => { g.dataset.slice = rows[i].id; });

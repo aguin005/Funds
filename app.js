@@ -7,17 +7,17 @@ import {
   statementFor, statementIn, rolledOver,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, startsOnPayday, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=23';
-import { buildRecommendations, budgetForecast } from './insights.js?v=23';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=23';
-import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=23';
-import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=23';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=23';
-import { suggestNames, guessType } from './suggest.js?v=23';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=23';
-import { encodeQR, byteCapacity } from './qr.js?v=23';
-import { createKeypad } from './keypad.js?v=23';
-import { enableSwipe } from './swipe.js?v=23';
+} from './logic.js?v=24';
+import { buildRecommendations, budgetForecast } from './insights.js?v=24';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=24';
+import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=24';
+import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=24';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=24';
+import { suggestNames, guessType } from './suggest.js?v=24';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=24';
+import { encodeQR, byteCapacity } from './qr.js?v=24';
+import { createKeypad } from './keypad.js?v=24';
+import { enableSwipe } from './swipe.js?v=24';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -182,19 +182,20 @@ function maskedMoney() {
 
 const fmt = (n) => (hidden ? maskedMoney() : realFmt(n));
 // Whole amounts for short labels, like $2,400.
-const fmtWhole = (n) => {
-  if (hidden) return maskedMoney();
+const realWhole = (n) => {
   try {
     return numberFormat(state.settings.currency, 0).format(n);
   } catch {
     return realFmt(n);
   }
 };
+const fmtWhole = (n) => (hidden ? maskedMoney() : realWhole(n));
 
 // Shows a formatted amount large, with small cents, sized so long ones fit.
-function setBig(el, text) {
+// `room` is the longest text to leave room for, so the size can hold while the number changes.
+function setBig(el, text, room = 0) {
   el.innerHTML = esc(text).replace(/[.,]\d\d(?=\D*$)/, '<small>$&</small>');
-  const n = text.length;
+  const n = Math.max(text.length, room);
   el.dataset.size = n <= 7 ? 'xl' : n <= 9 ? 'l' : n <= 11 ? 'm' : 's';
 }
 
@@ -307,8 +308,34 @@ function downloadFile(file) {
 const canShareFile = (file) => matchMedia('(pointer: coarse)').matches
   && !!navigator.canShare && navigator.canShare({ files: [file] });
 
+// A sheet lets go of its field first, so the phone's keyboard closes before the field is gone.
 function closeDialog(d) {
-  if (d.open) d.close();
+  if (!d.open) return;
+  if (d.contains(document.activeElement)) document.activeElement.blur();
+  d.close();
+}
+
+// After its keyboard closes, an iPhone can keep the fixed bars where the keyboard had pushed them:
+// they look right, but taps land beside them. Laying them out anew, with a scroll of one pixel and
+// back, puts them where they show.
+function settleBars() {
+  for (const bar of [$('#tabbar'), $('#addFab')]) {
+    bar.style.display = 'none';
+    void bar.offsetHeight;
+    bar.style.display = '';
+  }
+  const y = scrollY;
+  scrollTo({ top: y + 1, behavior: 'instant' });
+  requestAnimationFrame(() => scrollTo({ top: y, behavior: 'instant' }));
+}
+{
+  let keyboard = false;
+  const v = window.visualViewport;
+  v?.addEventListener('resize', () => {
+    const open = innerHeight - v.height > 150;
+    if (keyboard && !open) settleBars();
+    keyboard = open;
+  });
 }
 
 // Draw each part of the page on its own, so one failure cannot blank everything.
@@ -417,17 +444,26 @@ function placeSky() {
       sky.style.setProperty('--ground', `${Math.round($('#ridges').getBoundingClientRect().top + scrollY) + 130}px`);
     } else if (land) {
       const foot = (tab === 'home' ? land : land.querySelector('.horizon-hills')).getBoundingClientRect().bottom;
-      sky.style.setProperty('--ground', `${Math.round(foot + scrollY)}px`);
+      // It ends just behind the land. Level with its edge, a sliver of sky would show under it.
+      sky.style.setProperty('--ground', `${Math.floor(foot + scrollY) - 2}px`);
     } else {
       sky.style.removeProperty('--ground');
     }
     if (horizon) {
       const from = $('#list .path-start');
-      if (from) horizon.style.setProperty('--path', `${Math.round(horizon.getBoundingClientRect().top - from.getBoundingClientRect().top - from.offsetHeight / 2)}px`);
+      // Measured where the rows belong, since one may still be gliding there.
+      if (from) horizon.style.setProperty('--path', `${horizon.offsetTop - from.offsetTop - Math.round(from.offsetHeight / 2)}px`);
     }
     const [w, h] = [sky.clientWidth, sky.clientHeight];
     drawStars($('#stars'), w, h, wordBoxes(h));
   });
+}
+
+// Runs a change that makes the page above `el` longer or shorter, and keeps `el` under the finger.
+function keepInPlace(el, change) {
+  const top = el.getBoundingClientRect().top;
+  change();
+  scrollBy({ top: el.getBoundingClientRect().top - top, behavior: 'instant' });
 }
 
 // The glass lens slides under the open tab, or the chosen view. It appears in place the
@@ -472,6 +508,8 @@ function tabFromHash() {
 $('#tabbar').addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-tab]');
   if (!btn) return;
+  // The open tab goes back to its top.
+  if (btn.dataset.tab === tab) scrollTo({ top: 0, behavior: reducedMotion() ? 'instant' : 'smooth' });
   showTab(btn.dataset.tab, { sub: btn.dataset.tab === 'expenses' ? expView : null });
 });
 
@@ -505,6 +543,7 @@ let showYearly = false;
 let series = null;
 let heroShown = null;
 let heroTween = 0;
+let heroRoom = 0; // the longest number shown while the chart is being read
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -654,6 +693,8 @@ const whenHTML = (iso) => `<span class="when">${iso ? esc(shortDate(iso)) : 'Any
 
 // The hero when nobody is scrubbing the chart: this month's money left.
 function heroDefault() {
+  heroRoom = 0;
+  $('#heroHead').classList.remove('is-reading');
   const s = monthSummary(state, view);
   const B = s.budget.amount;
   setHeroLabel(s.remaining < 0 ? 'Over budget by' : heroLabel(), s.remaining < 0);
@@ -685,7 +726,7 @@ function heroDefault() {
 
 function buildSeries() {
   const range = state.settings.chartRange || '1M';
-  const zeroLabel = fmtWhole(0);
+  const zeroLabel = realWhole(0);
 
   if (range === '1M') {
     const t = monthTimeline(state, view);
@@ -717,29 +758,35 @@ function buildSeries() {
   };
 }
 
+// One day or month on the chart, while a finger, the mouse or an arrow key points at it. Its bills
+// and purchases take the two lines under the number, one each, so nothing below moves.
 function onScrub(i) {
   const p = series.points[i];
   let label;
-  let detail;
+  let lines; // [what, amount]
   if (series.mode === 'step') {
     label = `Left on ${p.label}`;
-    const bits = [
-      ...p.items.map((e) => `${e.name} −${fmt(e.payment)}`),
-      ...(p.buys || []).map((b) => `${b.note || catName(b.cat)} −${fmt(b.amount)}`),
+    lines = [
+      ...p.items.map((e) => [e.name, `−${fmt(e.payment)}`]),
+      ...(p.buys || []).map((b) => [b.note || catName(b.cat), `−${fmt(b.amount)}`]),
     ];
-    if (p.moved) bits.push(`${movedLabel(view, p.rollover)} ${p.moved > 0 ? '−' : '+'}${fmt(Math.abs(p.moved))}`);
-    detail = bits.length ? bits.slice(0, 2).join(', ') + (bits.length > 2 ? ` and ${bits.length - 2} more` : '') : 'Nothing due this day';
+    if (p.moved) lines.push([movedLabel(view, p.rollover), `${p.moved > 0 ? '−' : '+'}${fmt(Math.abs(p.moved))}`]);
+    if (!lines.length) lines.push(['Nothing due this day']);
   } else {
     label = `Left in ${monthLabel(p.month)}`;
-    detail = `${fmt(p.total)} in bills, ${fmt(p.budget)} budget`;
+    lines = [[`${fmt(p.budget)} budget`], [`${fmt(p.total)} in bills`]];
   }
+  const more = lines.length > 2 ? ` and ${lines.length - 2} more` : '';
+  const text = fmt(p.value);
   cancelAnimationFrame(heroTween);
   heroShown = p.value;
+  heroRoom = Math.max(heroRoom, text.length);
   setHeroLabel(label, p.value < 0);
-  setBig($('#remaining'), fmt(p.value));
-  setDelta(detail);
-  if (series.mode === 'step') setHour(i / Math.max(1, series.points.length - 1));
-  $('#scrubReadout').textContent = `${label}: ${fmt(p.value)}. ${detail}.`;
+  setBig($('#remaining'), text, heroRoom);
+  $('#heroHead').classList.add('is-reading');
+  $('#heroDay').innerHTML = lines.slice(0, 2).map(([what, amount], k) => (
+    `<p><span class="hero-day-name">${esc(what)}</span>${amount ? ` <span>${esc(amount)}</span>` : ''}${k ? more : ''}</p>`)).join('');
+  $('#scrubReadout').textContent = `${label}: ${text}. ${lines.slice(0, 2).map((l) => l.join(' ')).join(', ')}${more}.`;
 }
 
 const chartHandlers = { onScrub, onEnd: heroDefault };
@@ -1227,12 +1274,13 @@ function glideRows(list, change) {
     return;
   }
   // A bill can stand here twice, for two budget months.
-  const key = (li) => `${li.dataset.id}|${li.dataset.month || ''}`;
-  const tops = () => new Map([...list.querySelectorAll('.item')].map((li) => [key(li), li.getBoundingClientRect().top]));
+  const key = (li) => `${li.dataset.id || li.classList[0]}|${li.dataset.month || ''}`;
+  const rows = () => [...list.querySelectorAll('.item, .tonight, .list-head')];
+  const tops = () => new Map(rows().map((li) => [key(li), li.getBoundingClientRect().top]));
   const was = tops();
   change();
   const is = tops();
-  for (const li of list.querySelectorAll('.item')) {
+  for (const li of rows()) {
     const dy = was.get(key(li)) - is.get(key(li));
     if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 640, easing: 'cubic-bezier(.16, .9, .25, 1)' });
     if (li.dataset.id === id) li.classList.add('is-flaring');
@@ -1788,8 +1836,8 @@ function leavesText(amount) {
 }
 
 function updatePad() {
+  $('#padError').textContent = '';
   if (padMode.kind === 'statement') {
-    $('#padError').textContent = '';
     $('#padSave').textContent = 'Save statement';
     updateStatementPad();
     return;
@@ -2336,6 +2384,7 @@ function movedLabel(m, r) {
 const dayAmount = (n) => (n >= 10 ? fmtWhole(Math.floor(n)) : fmt(n));
 
 // What happened to an ended month's leftover, or null when there is nothing to say.
+// One line, with the amount only where the big number above it does not say it already.
 function leftoverStatus(m, s) {
   if (!s.budget.from) return null;
   const L = s.leftover;
@@ -2343,12 +2392,9 @@ function leftoverStatus(m, s) {
   if (r && r.to === 'goal') return `Added ${fmt(r.amount)} to ${goalNameOf(r)}`;
   if (Math.abs(L) < 0.01) return null;
   const next = monthName(addMonths(m, 1));
-  if (!r) return L > 0 ? `Ended with ${fmt(L)} left. Carry it over or save it` : `Ended ${fmt(-L)} over budget. Choose what happens`;
-  if (r.to === 'next') {
-    const how = r.auto ? ' automatically' : '';
-    return L > 0 ? `Carried ${fmt(L)} to ${next}${how}` : `Carried ${fmt(-L)} of overspending to ${next}${how}`;
-  }
-  return L > 0 ? `${fmt(L)} stays in ${monthName(m)}` : `Overspending stays in ${monthName(m)}`;
+  if (!r) return L > 0 ? 'Carry it over or save it' : 'Choose what happens';
+  if (r.to === 'next') return `Carried ${L > 0 ? '' : '−'}${fmt(Math.abs(L))} to ${next}${r.auto ? ' automatically' : ''}`;
+  return `Stays in ${monthName(m)}`;
 }
 
 // Under the big number: how much is safe to spend each day, or for an ended month, where its leftover went.
@@ -2639,6 +2685,10 @@ function setBudget(value) {
   render();
 }
 
+budgetForm.elements.budget.addEventListener('input', () => {
+  $('#budgetError').textContent = '';
+  budgetForm.elements.budget.removeAttribute('aria-invalid');
+});
 budgetForm.addEventListener('submit', (ev) => {
   ev.preventDefault();
   const v = parseNumber(budgetForm.elements.budget.value);
@@ -2700,18 +2750,25 @@ $('#homeRecsMore').addEventListener('click', () => showInsight('#recsSection'));
 
 /* ---------- debt-free plan ---------- */
 
+// The words above a chart change while it is read. They keep their room, so the chart stays in place.
+const holdStill = (head, { onScrub, onEnd }) => ({
+  onScrub: (i) => { head.style.minHeight ||= `${head.getBoundingClientRect().height}px`; onScrub(i); },
+  onEnd: () => { onEnd(); head.style.minHeight = ''; },
+});
+
 let planSeries = null;
 let lastPlanKey = '';
 
 function planHandlersFor(plan) {
-  return {
+  return holdStill($('#planBig').parentElement, {
     onScrub: (i) => {
       const p = planSeries.points[i];
-      $('#planBig').textContent = p.start ? `${fmt(p.value)} owed now` : `${fmt(p.value)} left after ${monthLabel(p.month, true)}`;
-      $('#planReadout').textContent = $('#planBig').textContent;
+      // The chart shows the month itself, above the point.
+      $('#planBig').textContent = `${fmt(p.value)} ${p.start ? 'owed now' : 'left'}`;
+      $('#planReadout').textContent = p.start ? `${fmt(p.value)} owed now` : `${fmt(p.value)} left after ${monthLabel(p.month, true)}`;
     },
     onEnd: () => { $('#planBig').textContent = `Debt-free by ${monthLabel(plan.debtFree)}`; },
-  };
+  });
 }
 
 function renderPlan() {
@@ -2762,7 +2819,7 @@ function renderPlan() {
     points: plan.timeline.map((p) => ({ ...p, label: p.start ? 'Now' : monthLabel(p.month, true) })),
     marker: null,
     color: cssVar('--gold'),
-    zeroLabel: fmtWhole(0),
+    zeroLabel: realWhole(0),
     summary: `Total debt from ${fmt(plan.total)} now to zero by ${monthLabel(plan.debtFree)}.`,
   };
   const key = `${plan.debtFree}|${state.settings.planExtra}|${strategy}`;
@@ -2839,13 +2896,13 @@ function renderWorth() {
     marker: ws.nowIndex,
     splitAt: ws.nowIndex,
     color: end.value < cur.value ? cssVar('--red') : cssVar('--gold'),
-    zeroLabel: fmtWhole(0),
+    zeroLabel: realWhole(0),
     summary: `Net worth ${signed(cur.value)} now${ws.since ? `, from ${signed(ws.since.value)} in ${monthLabel(ws.since.month)}` : ''}${ws.ahead ? `, and ${signed(ws.ahead.value)} by ${monthLabel(ws.ahead.month)} on your plan` : ''}.`,
   };
   chart.hidden = false;
   $('#worthKey').hidden = false;
   const key = `${ws.points.length}|${cur.value}|${end.value}`;
-  renderChart(chart, worthSeries, {
+  renderChart(chart, worthSeries, holdStill($('#worthBig').parentElement, {
     onScrub: (i) => {
       const p = worthSeries.points[i];
       $('#worthBig').textContent = signed(p.value);
@@ -2856,7 +2913,7 @@ function renderWorth() {
       $('#worthReadout').textContent = `${d.textContent}: ${signed(p.value)}`;
     },
     onEnd: () => worthHead(ws),
-  }, { animate: key !== lastWorthKey && tab === 'insights' });
+  }), { animate: key !== lastWorthKey && tab === 'insights' });
   lastWorthKey = key;
   const rows = [
     ['Savings', cur.parts.savings, 1],
@@ -2898,7 +2955,7 @@ $('#spendAs').addEventListener('click', (ev) => {
   if (!btn) return;
   spendAs = btn.dataset.as;
   try { localStorage.setItem(SPEND_AS_KEY, spendAs); } catch { /* private mode */ }
-  showSlice(pieCat);
+  keepInPlace(btn, () => showSlice(pieCat));
   placeSky();
 });
 
@@ -3047,7 +3104,7 @@ function renderTrends() {
   // Tap a month to look at it.
   bars.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-month]');
-    if (b && b.dataset.month !== view) changeMonth(monthDiff(view, b.dataset.month));
+    if (b && b.dataset.month !== view) keepInPlace(bars, () => changeMonth(monthDiff(view, b.dataset.month)));
   });
 }
 
@@ -3733,6 +3790,8 @@ function openImportConfirm(data, source) {
     `${next.purchases.length} purchase${next.purchases.length === 1 ? '' : 's'}`,
     `${next.goals.length} goal${next.goals.length === 1 ? '' : 's'}`,
   ];
+  // Nothing may lie under this sheet, or it would still cover the tabs afterwards.
+  document.querySelectorAll('dialog[open]').forEach(closeDialog);
   $('#importSummary').textContent = `${source} ${bits.join(', ')}${budget ? `, and a ${realFmt(budget)} monthly budget` : ''}. Bringing it in replaces what is on this device. You can undo right after.`;
   importDialog.showModal();
 }
@@ -3746,6 +3805,7 @@ $('#importConfirm').addEventListener('click', () => {
     state = next;
     view = nowMonth();
   });
+  settleBars();
 });
 
 async function exportBackup() {
@@ -3993,6 +4053,8 @@ function changeMonth(delta) {
     head.classList.remove('slide-from-right', 'slide-from-left');
     void head.offsetWidth;
     head.classList.add(delta > 0 ? 'slide-from-right' : 'slide-from-left');
+    // Left on, it would play again each time Home comes back.
+    head.onanimationend = head.onanimationcancel = () => head.classList.remove('slide-from-right', 'slide-from-left');
   }
 }
 
@@ -4108,6 +4170,7 @@ if (recordWorth()) save();
 render();
 tabFromHash();
 window.fundsReady = true;
+document.documentElement.classList.add('is-ready');
 
 // Data arriving from another device by a scanned link. A link that only changes the # part
 // does not reload the page, so the same check runs whenever the # part changes.

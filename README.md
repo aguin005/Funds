@@ -113,7 +113,7 @@ Earn 3% back on a card? Funds adds it to your budget. Got a bonus or a surprise 
 Export due dates to your phone's calendar as repeating events with reminders, including yearly renewals.
 
 ### Your budget on your iPhone Home Screen
-A Claude widget for iPhone and iPad shows what's left until payday, how much you can spend a day and the days of the pay period. In **Settings**, tap **Copy for widget** and paste the text to Claude, and Claude updates the widget with your new number. The copy always has the real amount, even with amounts hidden.
+A Claude widget for iPhone and iPad shows what's left until payday, how much you can spend a day and the days of the pay period, under a night sky where the sun comes up a little more each day. In **Settings**, tap **Copy for widget** and paste the text to Claude, and Claude updates the widget with your new number. The copy always has the real amount, even with amounts hidden.
 
 ### Private by design
 Tap the big number to hide every amount when you are in public. Move your data to a new phone with a QR code: the data travels inside the code and is never uploaded.
@@ -235,10 +235,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=23` in `index.html`, `app.js`, `calendar.js`, `chart.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 23 to 24:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=24` in `index.html`, `app.js`, `calendar.js`, `chart.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 24 to 25:
 
 ```bash
-sed -i 's/?v=23/?v=24/g' index.html app.js calendar.js chart.js insights.js plan.js && sed -i "s/funds-v23/funds-v24/; s/const V = '23'/const V = '24'/" sw.js
+sed -i 's/?v=24/?v=25/g' index.html app.js calendar.js chart.js insights.js plan.js && sed -i "s/funds-v24/funds-v25/; s/const V = '24'/const V = '25'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

@@ -30,6 +30,68 @@ export default {
     await t.saved(names, ['Orchard dues']);
   },
 
+  // Presses each tab where it shows, so anything lying over the tabs is found.
+  async 'the tabs work after every way of bringing data in'(t) {
+    const tabs = async (how) => {
+      for (const name of ['home', 'expenses', 'insights', 'settings']) {
+        const box = await t.page.locator(`#tabbar [data-tab="${name}"]`).boundingBox();
+        await t.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        const open = await t.page.evaluate(() => document.querySelector('.screen:not([hidden])').dataset.screen);
+        t.ok(open === name, `after ${how}, the ${name} tab opened ${open}`);
+      }
+    };
+    await t.open(seed, { hash: '#settings' });
+    await t.click('#sendBtn');
+    await t.click('#copyCode');
+    await t.see('#toastText', /^Code copied/);
+    const code = await t.page.evaluate(() => navigator.clipboard.readText());
+    const file = { name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(seed)) };
+
+    await t.open(null, { hash: '#settings' });
+    await t.page.setInputFiles('#importFile', file);
+    await t.click('#importConfirm');
+    await tabs('a backup file');
+
+    await t.click('#receiveBtn');
+    await t.page.fill('#pasteCode', code);
+    await t.click('#useCode');
+    await t.click('#importConfirm');
+    await tabs('a pasted code');
+
+    // A scanned link can arrive while a sheet is open. That sheet used to stay behind, over the tabs.
+    await t.click('[data-tab="home"]');
+    await t.click('#addFab');
+    await t.shown('#padDialog');
+    await t.page.evaluate((x) => { location.hash = x.slice(x.indexOf('#')); }, code);
+    await t.click('#importConfirm');
+    await tabs('a link over an open sheet');
+  },
+
+  async 'the bars are laid out anew when the keyboard closes'(t) {
+    await t.open(seed, { hash: '#settings' });
+    const got = await t.page.evaluate(async () => {
+      const v = window.visualViewport;
+      const bar = document.querySelector('#tabbar');
+      const seen = [];
+      new MutationObserver((list) => list.forEach(() => seen.push(bar.style.display))).observe(bar, { attributes: true, attributeFilter: ['style'] });
+      scrollTo(0, 120);
+      const from = scrollY;
+      const resize = async (height) => {
+        Object.defineProperty(v, 'height', { configurable: true, value: height });
+        v.dispatchEvent(new Event('resize'));
+        await new Promise((r) => setTimeout(r, 80));
+      };
+      await resize(innerHeight - 40); // only Safari's toolbar
+      const toolbar = seen.length;
+      await resize(innerHeight - 320);
+      const opened = seen.length;
+      await resize(innerHeight);
+      return { toolbar, opened, closed: seen.length, shown: getComputedStyle(bar).display !== 'none', moved: scrollY - from };
+    });
+    t.ok(got.toolbar === 0 && got.opened === 0 && got.closed > 0, `only a closing keyboard should do it, got ${JSON.stringify(got)}`);
+    t.ok(got.shown && got.moved === 0, `the bar should show and the page stay, got ${JSON.stringify(got)}`);
+  },
+
   async 'moves data with a copied code'(t) {
     await t.open(seed, { hash: '#settings' });
     await t.click('#sendBtn');
