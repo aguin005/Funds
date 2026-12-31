@@ -7,17 +7,17 @@ import {
   statementFor, statementIn, rolledOver,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, startsOnPayday, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=25';
-import { buildRecommendations, budgetForecast } from './insights.js?v=25';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=25';
-import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=25';
-import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=25';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=25';
-import { suggestNames, guessType } from './suggest.js?v=25';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=25';
-import { encodeQR, byteCapacity } from './qr.js?v=25';
-import { createKeypad } from './keypad.js?v=25';
-import { enableSwipe } from './swipe.js?v=25';
+} from './logic.js?v=26';
+import { buildRecommendations, budgetForecast } from './insights.js?v=26';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=26';
+import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=26';
+import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=26';
+import { isGone, balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=26';
+import { suggestNames, guessType } from './suggest.js?v=26';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=26';
+import { encodeQR, byteCapacity } from './qr.js?v=26';
+import { createKeypad } from './keypad.js?v=26';
+import { enableSwipe } from './swipe.js?v=26';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -79,11 +79,14 @@ function cleanStatements(e) {
   return good.length ? { ...rest, statements: Object.fromEntries(good) } : rest;
 }
 
+// A goal that followed a savings account which was removed keeps the amount it had.
+const keepSaved = (goals, acct) => goals.map((g) => (g.savingsId === acct.id ? { ...g, savingsId: null, saved: Number(acct.balance) || 0 } : g));
+
 function normalize(d) {
   const b = blank();
   if (!isObj(d)) return b;
   const cats = Array.isArray(d.categories) ? d.categories.filter((c) => c && c.id && c.name) : [];
-  return {
+  const s = {
     version: 1,
     budgets: isObj(d.budgets) ? d.budgets : {},
     adjustments: isObj(d.adjustments) ? d.adjustments : {},
@@ -112,6 +115,8 @@ function normalize(d) {
       hiddenTips: isObj(d.settings?.hiddenTips) ? d.settings.hiddenTips : {},
     },
   };
+  for (const e of s.expenses) if (e.type === 'savings' && isGone(s, e)) s.goals = keepSaved(s.goals, e);
+  return s;
 }
 
 function load() {
@@ -1058,7 +1063,7 @@ function metaFor(e, skipped = false, late = false) {
 
 // When a yearly subscription renews in another month: "Mar 4", or "March" without a day.
 function renewalText(e) {
-  const when = nextRenewal(e, view);
+  const when = nextRenewal(e, billMonth(state, e, view));
   const [y, mo] = when.split('-').map(Number);
   return dateText(y, mo, Math.min(e.dueDay || 1, daysInMonth(when)), e.dueDay ? { month: 'short', day: 'numeric' } : { month: 'long' });
 }
@@ -1080,7 +1085,7 @@ function detailFor(e) {
     return per > 0 ? `Earns about ${fmt(per)} a month (${fmt(per * 12)} a year) at ${e.apy}% APY. ${note}` : `${note} Add a balance and APY to see the interest it earns.`;
   }
   if (isYearly(e)) {
-    const when = nextRenewal(e, view);
+    const when = nextRenewal(e, billMonth(state, e, view));
     return `Renews in ${monthLabel(when)}${e.dueDay ? ` on the ${ordinal(e.dueDay)}` : ''} for ${fmt(e.payment)}, about ${fmt(e.payment / 12)} a month.`;
   }
   if (e.type === 'bnpl') {
@@ -1362,6 +1367,8 @@ function removeExpense(id, month = view) {
       state.expenses = state.expenses.filter((x) => x.id !== e.id);
       for (const map of Object.values(state.paid)) delete map[e.id];
     }
+    const left = state.expenses.find((x) => x.id === e.id);
+    if (e.type === 'savings' && (!left || isGone(state, left))) state.goals = keepSaved(state.goals, e);
   });
 }
 
@@ -1591,10 +1598,11 @@ $('#catDelete').addEventListener('click', () => {
   const c = catOf(editingCat);
   if (!c || state.categories.length <= 1) return;
   closeDialog(catDialog);
-  withUndo(`Removed ${c.name}. Its purchases moved to ${c.id === 'other' ? state.categories.find((x) => x.id !== c.id).name : catName('other')}`, () => {
-    state.categories = state.categories.filter((x) => x.id !== c.id);
-    const fallback = (catOf('other') || state.categories[0]).id;
-    state.purchases = state.purchases.map((p) => (p.cat === c.id ? { ...p, cat: fallback } : p));
+  const rest = state.categories.filter((x) => x.id !== c.id);
+  const to = rest.find((x) => x.id === 'other') || rest[0];
+  withUndo(`Removed ${c.name}. Its purchases moved to ${to.name}`, () => {
+    state.categories = rest;
+    state.purchases = state.purchases.map((p) => (p.cat === c.id ? { ...p, cat: to.id } : p));
   });
 });
 
@@ -2506,7 +2514,7 @@ function openLeftover(m) {
 // Take back a goal transfer made with a month's leftover.
 function reverseRollover(r) {
   if (!r || r.to !== 'goal' || !(r.amount > 0)) return;
-  const acct = r.acct ? state.expenses.find((e) => e.id === r.acct) : null;
+  const acct = r.acct ? state.expenses.find((e) => e.id === r.acct && !isGone(state, e)) : null;
   if (acct) {
     acct.balance = round2((Number(acct.balance) || 0) - r.amount);
     return;
@@ -2775,7 +2783,7 @@ function planHandlersFor(plan) {
 
 function renderPlan() {
   const now = monthKey();
-  const plan = debtPlan(state.expenses, {
+  const plan = debtPlan(state, {
     strategy: state.settings.strategy,
     extra: state.settings.planExtra || 0,
     start: now,
@@ -2794,7 +2802,6 @@ function renderPlan() {
   }
   $('#planExtraBox').hidden = false;
   const strategy = state.settings.strategy === 'snowball' ? 'snowball' : 'avalanche';
-  const debts = state.expenses.filter((e) => HAS_BALANCE.includes(e.type) && e.balance > 0 && e.payment > 0).length;
   if (!plan.debtFree) {
     $('#planBig').textContent = 'Payments do not cover the interest';
     $('#planSub').textContent = `${fmt(plan.monthly)} a month is not enough to shrink ${fmt(plan.total)} of debt. Raise a payment or add extra below.`;
@@ -2804,7 +2811,7 @@ function renderPlan() {
     return;
   }
   $('#planBig').textContent = `Debt-free by ${monthLabel(plan.debtFree)}`;
-  $('#planSub').textContent = `${fmt(plan.total)} across ${debts} debt${debts === 1 ? '' : 's'}, ${duration(plan.months)}, about ${fmt(plan.interest)} in interest, ${strategy}`;
+  $('#planSub').textContent = `${fmt(plan.total)} across ${plan.count} debt${plan.count === 1 ? '' : 's'}, ${duration(plan.months)}, about ${fmt(plan.interest)} in interest, ${strategy}`;
   if (plan.baseline && isFinite(plan.baseline.months)) {
     const months = plan.baseline.months - plan.months;
     const saved = plan.baseline.interest - plan.interest;
@@ -3545,7 +3552,7 @@ function openGoal(id = null) {
   const g = id ? state.goals.find((x) => x.id === id) : null;
   goalForm.reset();
   $('#goalError').textContent = '';
-  const accounts = state.expenses.filter((e) => e.type === 'savings');
+  const accounts = state.expenses.filter((e) => e.type === 'savings' && !isGone(state, e));
   $('#goalAccount').innerHTML = `<option value="">None, I'll enter the amount</option>${accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}`;
   const f = goalForm.elements;
   $('#goalDialogTitle').textContent = g ? 'Edit goal' : 'New goal';

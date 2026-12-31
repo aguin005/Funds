@@ -6,8 +6,8 @@ import {
   startsOnPayday, periodRange, periodOf, dueDate, isPaidIn, crossingBills, paydayDates, payBudget,
   billMonth, statementIn, usualPayment, workOn, takeHomeShare, nextHoursPay, isYearly, nextRenewal, bnplRemaining, bnplEndMonth, adjustmentsFor, cashbackFor,
   categorySummary, spendingTrend, monthSummary, payoff, duration, moneyFormatter, dateText, rothYear, rothToMax,
-} from './logic.js?v=25';
-import { goalProgress } from './plan.js?v=25';
+} from './logic.js?v=26';
+import { goalProgress } from './plan.js?v=26';
 
 const sum = (list) => list.reduce((t, e) => t + (Number(e.payment) || 0), 0);
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -376,12 +376,13 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
       worth: sum(bnpl), action: { label: 'See plans', do: 'type', type: 'bnpl' },
     });
   }
-  const ending = bnpl.filter((e) => bnplRemaining(e, m) === 1);
+  const left = (e) => bnplRemaining(e, billMonth(state, e, m));
+  const ending = bnpl.filter((e) => left(e) === 1);
   if (ending.length) {
     add('good', 'bnpl-end', ending.length === 1 ? `${ending[0].name} ends this month` : `${ending.length} plans end this month`, `That frees ${fmt(sum(ending))} a month starting ${monthLabel(addMonths(m, 1))}. Send it to savings or your payoff target instead of a new plan.`, { monthly: true, worth: sum(ending) });
   } else if (bnpl.length) {
-    const next = [...bnpl].sort((a, b) => bnplRemaining(a, m) - bnplRemaining(b, m))[0];
-    add('tip', `bnpl-next-${next.id}`, `Next plan to finish: ${next.name}`, `${bnplRemaining(next, m)} payments left, done after ${monthLabel(bnplEndMonth(next))}. That frees ${fmt(next.payment)} a month.`);
+    const next = [...bnpl].sort((a, b) => left(a) - left(b))[0];
+    add('tip', `bnpl-next-${next.id}`, `Next plan to finish: ${next.name}`, `${left(next)} payments left, done after ${monthLabel(bnplEndMonth(next))}. That frees ${fmt(next.payment)} a month.`);
   }
 
   // Due dates.
@@ -430,9 +431,9 @@ export function buildRecommendations(state, m, today = new Date(), opts = {}) {
     const yearlyNote = yearlySubs.length ? ` including ${yearlySubs.length} yearly plan${yearlySubs.length === 1 ? '' : 's'}` : '';
     add('tip', 'subs', `Review your ${subCount} subscription${subCount === 1 ? '' : 's'}`, `They add up to about ${fmt(subYear / 12)} a month, or ${fmt(subYear)} a year${yearlyNote}. Cancel anything you have not used lately.`, { worth: subYear / 12, action: seeSubs });
   }
-  const renewing = s.upcoming.filter((e) => nextRenewal(e, m) === addMonths(m, 1));
+  const renewing = s.upcoming.filter((e) => nextRenewal(e, billMonth(state, e, m)) === billMonth(state, e, addMonths(m, 1)));
   if (renewing.length) {
-    const when = (e) => (e.dueDay ? ` on ${monthLabel(addMonths(m, 1), true).split(' ')[0]} ${e.dueDay}` : '');
+    const when = (e) => (e.dueDay ? ` on ${dayLabel(dueDate(state, e, addMonths(m, 1)))}` : '');
     add('tip', 'renewing', renewing.length === 1 ? `${renewing[0].name} renews next month` : `${renewing.length} yearly plans renew next month`, `${renewing.map((e) => `${e.name} (${fmt(e.payment)}${when(e)})`).join(', ')}. Set the money aside now, or cancel before then if you no longer use ${renewing.length === 1 ? 'it' : 'them'}.`, {
       monthly: true, worth: sum(renewing), action: renewing.length === 1 ? { label: 'See plan', do: 'bill', id: renewing[0].id } : seeSubs,
     });

@@ -65,5 +65,13 @@ export default {
     await t.click('#catDelete');
     await t.saved((d) => d.purchases[0].cat, 'other');
     await t.see('[data-cat="other"] .cat-amt', '$18.40');
+    // Without Other, the first category takes the purchases, and the message names it.
+    await t.click('[data-cat="other"]');
+    await t.click('#catDelete');
+    await t.see('#toastText', 'Removed Other. Its purchases moved to Groceries');
+    await t.click('#catList li:last-child .cat-row');
+    await t.click('#catDelete');
+    await t.see('#toastText', 'Removed Plants. Its purchases moved to Groceries');
+    await t.see('[data-cat="groceries"] .cat-amt', '$18.40');
   },
 };

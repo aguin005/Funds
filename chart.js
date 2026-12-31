@@ -1,7 +1,7 @@
 // Charts drawn as inline SVG: the money ridge on Home, a minimal line chart (both with a line you
 // can drag, or move with arrow keys, to read any point), the category ridges, the payday forecast
 // and a pie.
-import { W, curve, ground, farHills } from './sky.js?v=25';
+import { W, curve, ground, farHills } from './sky.js?v=26';
 
 const NS = 'http://www.w3.org/2000/svg';
 const PAD_TOP = 30;

@@ -1,8 +1,8 @@
 // Offline support. Every request checks with the server first (a quick "has it changed?"
 // check), so a phone never mixes old and new files after an update. Saved copies are
 // only used when there is no connection.
-const CACHE = 'funds-v25';
-const V = '25';
+const CACHE = 'funds-v26';
+const V = '26';
 const ASSETS = [
   './',
   './index.html',
