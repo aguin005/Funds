@@ -147,7 +147,7 @@ export function renderChart(container, series, handlers, opts = {}) {
     dot.setAttribute('cy', y(p.value));
     tag.textContent = p.label;
     // Keep the date label inside the chart.
-    const half = Math.min(60, p.label.length * 3.6);
+    const half = tag.getComputedTextLength() / 2 + 8;
     tag.setAttribute('x', Math.min(w - half, Math.max(half, x)));
     cross.setAttribute('visibility', 'visible');
     handlers.onScrub(i);
@@ -238,7 +238,7 @@ export function renderRidge(container, series, handlers) {
   const horizon = Math.min(RIDGE_TOP + (60 / 206) * (low - RIDGE_TOP), y(goal[Math.round(((sunX - edge) / (w - edge * 2)) * (n - 1))]));
   const hills = farHills(w, RIDGE_TOP, low - RIDGE_TOP, low + 20);
   const lights = series.points.map((p, i) => (p.mark || series.mode === 'line' ? `<g class="ridge-light ${p.mark || ''}" data-i="${i}"><circle r="2.6"/></g>` : '')).join('');
-  const zero = min < 0 ? `<line class="chart-zero" x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}"/><text class="chart-axis" x="24" y="${y(0) - 6}">${series.zeroLabel}</text>` : '';
+  const zero = min < 0 ? `<line class="chart-zero" x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}"/><text class="chart-axis" x="24" y="${y(0) < WORDS + 6 ? y(0) + 17 : y(0) - 6}">${series.zeroLabel}</text>` : '';
   container.innerHTML = `
     <svg class="ridge-svg${short ? ' is-short' : ''}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img">
       <defs>
@@ -329,7 +329,7 @@ export function renderRidges(container, rows, last) {
   container.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${rows.map((r, i) => {
     const base = RIDGE_UP + i * RIDGE_ROW;
     const line = curve(bumps[i].map((v, k) => [(k / steps) * w, base - (v / tallest) * RIDGE_PEAK - 1]));
-    const fill = mix([69, 105, 117], [15, 33, 43], rows.length === 1 ? 0.4 : i / (rows.length - 1));
+    const fill = mix([69, 105, 117], [15, 33, 43], rows.length === 1 ? 1 : i / (rows.length - 1));
     return `<g class="spend-ridge" data-slice="" style="--i:${i}"><path d="${line}L${w} ${h}L0 ${h}Z" fill="${fill}"/><path class="spend-edge" d="${line}"/></g>`;
   }).join('')}</svg>`;
   container.querySelectorAll('.spend-ridge').forEach((g, i) => { g.dataset.slice = rows[i].id; });

@@ -144,7 +144,7 @@ export default {
     }));
     same(t, peaks.map(([day]) => day), [7, 7, 2], 'days of the peaks');
     t.ok(Math.abs(peaks[1][1] / peaks[0][1] - 0.5) < 0.04 && Math.abs(peaks[2][1] / peaks[0][1] - 1 / 3) < 0.04, `peaks for 60, 30 and 20 dollars should be to scale, got ${peaks.map((p) => p[1])}`);
-    const pick = (id) => `.ridge-pick[data-slice="${id}"]`;
+    const pick = (id) => `.ridge-pick[data-slice="${id}"] b`;
     await t.click(pick('dining'));
     await t.see('#pieBig', '33% went to Dining');
     await t.see('#pieSub', '$40.00 of $120.00 spent in March so far, most on Mar 12');
@@ -158,7 +158,7 @@ export default {
 
   async 'the pie is one tap away, and the choice stays'(t) {
     await t.open(seed(), insights);
-    await t.click('.ridge-pick[data-slice="gas"]');
+    await t.click('.ridge-pick[data-slice="gas"] b');
     await t.click('[data-as="pie"]');
     await t.shown('#pieBody');
     await t.shown('#ridges', false);

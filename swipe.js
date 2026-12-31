@@ -78,8 +78,9 @@ export function enableSwipe(list, { onRight, onEdit, onRemove }) {
     // A row's month is set only when it belongs to another month than the one being viewed.
     const { id, month } = li.dataset;
     if (x > 80) {
+      // The row slides home first. Redrawn at once, it would snap back.
       close(li);
-      onRight(id, month);
+      setTimeout(() => onRight(id, month), 200);
     } else if (x < -width * 0.55) {
       setX(row, -width, true);
       setTimeout(() => onRemove(id, month), 200);

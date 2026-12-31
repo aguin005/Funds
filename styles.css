@@ -153,7 +153,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .brand { font-size: 23px; font-weight: 500; line-height: 1; }
 
 .month { display: flex; align-items: center; margin-right: -12px; }
+/* As wide as the longest month, so the arrows stay under the finger from month to month. */
 .month-label {
+  min-width: 124px;
   background: none;
   border: 0;
   padding: 10px 2px;
@@ -166,6 +168,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .month-label:not(.is-current) { color: var(--gold); }
 .m-short { display: none; }
 @media (max-width: 599px) {
+  .month-label { min-width: 78px; }
   .m-long { display: none; }
   .m-short { display: inline; }
 }
@@ -362,22 +365,28 @@ main {
 
 /* Spending by category: one ridge each, with a peak on every day it was spent on. */
 .headline { font-size: clamp(33px, 10vw, 42px); font-weight: 300; line-height: 1.06; text-wrap: balance; }
-.spend-head { min-height: 150px; padding-top: 12px; align-content: start; }
+.spend-head { min-height: 160px; padding-top: 12px; align-content: start; }
+/* Two lines at most, with room for the tails of letters like g and y. */
+#pieBig { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-bottom: 0.14em; margin-bottom: -0.14em; }
 .spend-head .plan-sub { margin-top: 10px; color: var(--text); }
-.ridges { position: relative; margin: 6px calc(50% - 50vw) 0; }
+/* The land runs from edge to edge. Its words start where the page's do: --half is half the page. */
+.ridges { --half: 280px; position: relative; margin: 6px calc(50% - 50vw) 0; }
 .ridges svg { display: block; width: 100%; height: auto; overflow: visible; stroke: none; }
-.spend-ridge { cursor: pointer; }
+.spend-ridge, .pie-slice { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .spend-edge { fill: none; stroke: #ffd9a6; stroke-width: 1.2; opacity: 0.38; transition: opacity 0.25s, stroke-width 0.25s; }
 .spend-ridge.is-on .spend-edge { opacity: 1; stroke-width: 2; }
 .has-pick .spend-ridge:not(.is-on) .spend-edge { opacity: 0.14; }
 .ridge-picks { position: absolute; inset: 62px 0 auto; }
-.ridge-pick { display: flex; align-items: flex-start; gap: 8px; width: 100%; height: 58px; padding: 5px max(var(--gutter), calc(50vw - 540px + var(--gutter))) 0; border: 0; background: none; text-align: left; transition: opacity 0.25s; }
+.ridge-pick { display: flex; align-items: flex-start; gap: 8px; width: 100%; height: 58px; padding: 5px max(var(--gutter), calc(50vw - var(--half) + var(--gutter))) 0; border: 0; background: none; text-align: left; transition: opacity 0.25s; }
+/* A tap on a peak is for its own ridge, so of a row only the name takes one. */
+.ridge-picks { pointer-events: none; }
+.ridge-pick b { pointer-events: auto; }
 .ridge-pick b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ridge-pick .ridge-share { flex: 1; color: #dfe8eb; }
 .ridge-pick:focus-visible { outline-offset: -4px; border-radius: var(--r-md); }
 .has-pick .ridge-pick:not(.is-on) { opacity: 0.86; }
 .axis { position: relative; display: flex; justify-content: space-between; color: var(--muted); font-size: var(--fs-xs); }
-.ridges .axis { position: relative; margin-top: -2px; padding: 6px max(var(--gutter), calc(50vw - 540px + var(--gutter))) 44px; background: linear-gradient(#0f212b, var(--bg)); }
+.ridges .axis { position: relative; margin-top: -2px; padding: 6px max(var(--gutter), calc(50vw - var(--half) + var(--gutter))) 44px; background: linear-gradient(#0f212b, var(--bg)); }
 .ridges[hidden] + .pie-body { margin-top: 8px; }
 .ridges:not([hidden]) ~ .ranges { margin-top: -34px; position: relative; }
 
@@ -906,6 +915,10 @@ dialog {
   box-shadow: 0 0 0 1px var(--line);
 }
 dialog::backdrop { background: var(--scrim); }
+/* The page stays where it is behind an open sheet. */
+html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
+/* Nothing shows until the app has put in the real numbers. */
+html:not(.is-ready) main { visibility: hidden; }
 dialog form,
 dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; margin: -6px -8px -2px 0; }
@@ -942,7 +955,7 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   background: var(--text);
   color: var(--bg);
   padding: 4px 4px 4px 18px;
-  border-radius: var(--r-pill);
+  border-radius: 26px; /* round for one line, and clear of the words for three */
   font-size: var(--fs-sm);
   font-weight: 500;
   opacity: 0;
@@ -974,11 +987,13 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   .screen { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 56px; align-items: start; }
   .screen-narrow { grid-template-columns: minmax(0, 640px); justify-content: center; }
   .chart:not(.ridge) { margin-left: 0; margin-right: 0; }
+  .ridges { --half: 540px; }
   body { padding-bottom: 120px; }
   .fab { bottom: 28px; right: calc(50% - 540px + 16px); }
   .toast { bottom: 96px; }
-
 }
+/* With room beside the page, the button stands there and covers nothing. */
+@media (min-width: 1280px) { .fab { right: calc(50vw - 624px); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
@@ -1113,6 +1128,7 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
 .cat-row { display: block; width: 100%; padding: 13px 0; border: 0; background: none; text-align: left; }
 .cat-row:hover .brk-name { color: var(--gold); }
 .cat-row .brk-bar span.over { background: var(--red); }
+.cat-amt { text-align: right; }
 .cat-amt.over { color: var(--red); font-weight: 500; }
 .cat-note { display: block; margin-top: 6px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sub-title { margin: 26px 0 6px; font-size: 21px; font-weight: 500; }
@@ -1122,6 +1138,8 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
 .pad-sheet { gap: 10px !important; }
 .pad-sheet .btn.block { padding-top: 14px; padding-bottom: 14px; }
 .pad-sheet .big { margin-top: 2px; }
+.pad-sheet .sheet-head { min-width: 0; }
+.pad-sheet .sheet-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pad-amount.is-empty { color: #7f98a4; }
 .pad-hint { min-height: 1.4em; color: var(--text-2); }
 .pad-hint[hidden] { display: none; }
@@ -1289,7 +1307,6 @@ dialog .sheet { display: grid; gap: 18px; padding: 22px 20px 20px; }
   margin-top: 14px;
 }
 .pie svg { display: block; width: 100%; height: auto; stroke: none; }
-.pie-slice { cursor: pointer; }
 .pie-slice path { stroke: var(--bg); stroke-width: 2; stroke-linejoin: round; }
 .pie-label { fill: var(--on-cat); font-size: var(--fs-sm); font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 @media (max-width: 359px) {
@@ -1503,7 +1520,7 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--gold); }
 .home-card { display: grid; gap: 4px; padding: 16px; background: var(--surface-2); border-radius: var(--r-lg); }
 .home-card[hidden] { display: none; }
 .home-card-title { font-size: var(--fs-lg); font-weight: 600; line-height: 1.3; }
-.home-card-sub { font-size: var(--fs-sm); color: var(--muted); }
+.home-card-sub { text-wrap: balance; font-size: var(--fs-sm); color: var(--muted); }
 .home-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .home-card-actions .btn { flex: 1 1 auto; }
 .home-card-actions .btn:not(.primary) { background: var(--surface-3); }
@@ -1919,7 +1936,7 @@ dialog.pad-dialog .sheet { padding: 0 var(--gutter) calc(18px + env(safe-area-in
   dialog.pad-dialog .sheet { padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
 }
 @media (min-width: 820px) {
-  dialog.pad-dialog { width: 400px; margin-bottom: 32px; border-radius: 0 0 var(--r-xl) var(--r-xl); }
+  dialog.pad-dialog { width: 400px; max-height: calc(100svh - 32px); margin-bottom: 32px; border-radius: 0 0 var(--r-xl) var(--r-xl); }
 }
 
 /* ---------- each screen opens once ---------- */
