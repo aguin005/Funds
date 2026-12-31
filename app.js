@@ -7,17 +7,17 @@ import {
   statementFor, statementIn, rolledOver,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, startsOnPayday, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=24';
-import { buildRecommendations, budgetForecast } from './insights.js?v=24';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=24';
-import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=24';
-import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=24';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=24';
-import { suggestNames, guessType } from './suggest.js?v=24';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=24';
-import { encodeQR, byteCapacity } from './qr.js?v=24';
-import { createKeypad } from './keypad.js?v=24';
-import { enableSwipe } from './swipe.js?v=24';
+} from './logic.js?v=25';
+import { buildRecommendations, budgetForecast } from './insights.js?v=25';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=25';
+import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=25';
+import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=25';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=25';
+import { suggestNames, guessType } from './suggest.js?v=25';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=25';
+import { encodeQR, byteCapacity } from './qr.js?v=25';
+import { createKeypad } from './keypad.js?v=25';
+import { enableSwipe } from './swipe.js?v=25';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -786,6 +786,8 @@ function onScrub(i) {
   $('#heroHead').classList.add('is-reading');
   $('#heroDay').innerHTML = lines.slice(0, 2).map(([what, amount], k) => (
     `<p><span class="hero-day-name">${esc(what)}</span>${amount ? ` <span>${esc(amount)}</span>` : ''}${k ? more : ''}</p>`)).join('');
+  // The sky takes that day's hour: dark on the first night, bright by payday. It lies behind the page and moves nothing.
+  if (series.mode === 'step') setHour(i / Math.max(1, series.points.length - 1));
   $('#scrubReadout').textContent = `${label}: ${text}. ${lines.slice(0, 2).map((l) => l.join(' ')).join(', ')}${more}.`;
 }
 

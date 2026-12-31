@@ -31,7 +31,7 @@ export default {
       await t.page.setViewportSize({ width, height: 844 });
       await t.open(seed());
       const f = await finger(t);
-      const [rest, hour] = [await places(t), await t.page.$eval('#sky', (e) => e.style.getPropertyValue('--p'))];
+      const rest = await places(t);
       await f.down(f.spot(4));
       await t.see('#remainingLabel', 'Left on Mar 9');
       await t.see('#heroDay', 'Power, water, sewer and garbage pickup −$118.00Phone plan for the whole family and the tablet −$45.00 and 2 more');
@@ -42,11 +42,37 @@ export default {
         const now = await places(t);
         t.ok(now === rest, `day ${day} at ${width} moved the page from ${rest} to ${now}`);
       }
-      t.ok(await t.page.$eval('#sky', (e) => e.style.getPropertyValue('--p')) === hour, 'the sky should stay as it is');
       await f.up();
       await t.see('#remainingLabel', 'Left until payday, Apr 4');
       t.ok(await places(t) === rest, 'letting go should move nothing');
     }
+  },
+
+  async 'the sky brightens and darkens smoothly under the finger'(t) {
+    await t.page.emulateMedia({ reducedMotion: 'no-preference' });
+    await t.open(seed());
+    const f = await finger(t);
+    // The hour as it is drawn, every frame until it rests.
+    const watch = () => t.page.evaluate(() => {
+      window.hours = [];
+      const look = () => { hours.push(Number(getComputedStyle(document.querySelector('#sky')).getPropertyValue('--p'))); if (hours.length < 600) requestAnimationFrame(look); };
+      look();
+    });
+    const settle = async (p) => {
+      await t.page.waitForFunction((x) => Math.abs(hours.at(-1) - x) < 0.002, p);
+      return t.page.evaluate(() => [Math.max(...hours.slice(1).map((h, i) => Math.abs(h - hours[i]))), new Set(hours).size]);
+    };
+    await f.down(f.spot(4));
+    await t.see('#remainingLabel', 'Left on Mar 9');
+    await watch();
+    await settle(4 / 29);
+    for (const [day, name] of [[29, 'payday morning'], [0, 'the first night']]) {
+      await watch();
+      await f.move(f.spot(day));
+      const [step, shades] = await settle(day / 29);
+      t.ok(shades > 5 && step < 0.6, `the light should fade to ${name}, got ${shades} shades and a step of ${step}`);
+    }
+    await f.up();
   },
 
   async 'the graph stays in place from month to month'(t) {

@@ -38,11 +38,13 @@ export default {
     await t.see('#remainingLabel', 'Left on Mar 7');
     await t.see('#remaining', '$1,480.00');
     await t.see('#heroDay', 'Gas −$20.00');
+    await near(2 / 29, 'the sky should go dark with the day under the finger');
     await over(29);
     await t.see('#remainingLabel', 'Left on Apr 3');
-    await near(13 / 29, 'the sky should stay as it is while a day is read');
+    await near(1, 'the sky should be bright on the last day');
     await t.page.mouse.move(5, 5);
     await t.see('#remainingLabel', 'Left until payday, Apr 4');
+    await near(13 / 29, 'the sky should come back to tonight');
     // The arrow keys start from today.
     await t.page.focus('#chart');
     await t.page.keyboard.press('ArrowRight');
