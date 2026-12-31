@@ -532,6 +532,7 @@ function showTab(name, { push = true, sub = null } = {}) {
   if (sub) expView = sub;
   const changed = name !== tab;
   tab = name;
+  if (changed) drawRest();
   document.querySelectorAll('.screen').forEach((el) => { el.hidden = el.dataset.screen !== name; });
   $('#brand').textContent = TITLES[name];
   if (changed || !entered.size) enterScreen(name);
@@ -979,6 +980,15 @@ function followNow() {
   seenNow = now;
 }
 
+let rest = []; // what the hidden screens still have to draw, as [name, function]
+let restDue = 0;
+function drawRest() {
+  clearTimeout(restDue);
+  const parts = rest;
+  rest = [];
+  for (const [name, fn] of parts) safely(name, fn);
+}
+
 function render() {
   followNow();
   const s = monthSummary(state, view);
@@ -1012,26 +1022,34 @@ function render() {
   $('#paidValue').textContent = s.items.length ? (unpaid ? `${unpaid} bill${unpaid === 1 ? '' : 's'}` : 'All paid') : 'No bills';
   $('#countValue').textContent = s.items.length ? String(s.items.length) : '';
 
-  safely('payday card', renderPaydayCard);
-  safely('pay question', renderPayAsk);
-  safely('leftover card', renderLeftoverCard);
-  safely('hours', renderHoursHome);
+  // The open screen is drawn now. The hidden ones wait until its motion is over, or until one is opened.
+  clearTimeout(restDue);
+  rest = [];
+  const on = (screens, name, fn) => {
+    if (!window.fundsReady || screens.includes(tab)) safely(name, fn);
+    else rest.push([name, fn]);
+  };
+  on('home', 'payday card', renderPaydayCard);
+  on('home', 'pay question', renderPayAsk);
+  on('home', 'leftover card', renderLeftoverCard);
+  on('home', 'hours', renderHoursHome);
   if (hoursDialog.open) safely('time card', renderHoursSheet);
   if (budgetDialog.open) safely('budget', renderBudgetSheet);
   if (expenseDialog.open) safely('statement', renderStatement);
-  safely('up next', () => renderUpNext(s));
-  safely('forecast', renderForecast);
-  safely('recommendations', renderRecs);
-  safely('bills', () => renderList(s));
-  safely('spending', () => renderSpending(s));
-  safely('plan', renderPlan);
-  safely('paychecks', renderPaychecks);
-  safely('goals', renderGoals);
-  safely('net worth', renderWorth);
-  safely('spending pie', renderPieChart);
-  safely('trends', renderTrends);
-  safely('breakdown', () => renderBreakdown(s));
-  safely('settings', renderSettings);
+  on('home', 'up next', () => renderUpNext(s));
+  on('insights', 'forecast', renderForecast);
+  on('home insights', 'recommendations', renderRecs);
+  on('expenses', 'bills', () => renderList(s));
+  on('expenses', 'spending', () => renderSpending(s));
+  on('insights', 'plan', renderPlan);
+  on('insights', 'paychecks', renderPaychecks);
+  on('insights', 'goals', renderGoals);
+  on('insights', 'net worth', renderWorth);
+  on('insights', 'spending pie', renderPieChart);
+  on('insights', 'trends', renderTrends);
+  on('insights', 'breakdown', () => renderBreakdown(s));
+  on('settings', 'settings', renderSettings);
+  if (rest.length) restDue = setTimeout(drawRest, 700);
   gliding = null;
   if (window.fundsReady) enterScreen(null);
   skySoon();
