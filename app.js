@@ -7,17 +7,17 @@ import {
   statementFor, statementIn, rolledOver,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, startsOnPayday, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=23';
-import { buildRecommendations, budgetForecast } from './insights.js?v=23';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=23';
-import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=23';
-import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=23';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=23';
-import { suggestNames, guessType } from './suggest.js?v=23';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=23';
-import { encodeQR, byteCapacity } from './qr.js?v=23';
-import { createKeypad } from './keypad.js?v=23';
-import { enableSwipe } from './swipe.js?v=23';
+} from './logic.js?v=24';
+import { buildRecommendations, budgetForecast } from './insights.js?v=24';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=24';
+import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=24';
+import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=24';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=24';
+import { suggestNames, guessType } from './suggest.js?v=24';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=24';
+import { encodeQR, byteCapacity } from './qr.js?v=24';
+import { createKeypad } from './keypad.js?v=24';
+import { enableSwipe } from './swipe.js?v=24';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -192,9 +192,10 @@ const fmtWhole = (n) => {
 };
 
 // Shows a formatted amount large, with small cents, sized so long ones fit.
-function setBig(el, text) {
+// `room` is the longest text to leave room for, so the size can hold while the number changes.
+function setBig(el, text, room = 0) {
   el.innerHTML = esc(text).replace(/[.,]\d\d(?=\D*$)/, '<small>$&</small>');
-  const n = text.length;
+  const n = Math.max(text.length, room);
   el.dataset.size = n <= 7 ? 'xl' : n <= 9 ? 'l' : n <= 11 ? 'm' : 's';
 }
 
@@ -417,7 +418,8 @@ function placeSky() {
       sky.style.setProperty('--ground', `${Math.round($('#ridges').getBoundingClientRect().top + scrollY) + 130}px`);
     } else if (land) {
       const foot = (tab === 'home' ? land : land.querySelector('.horizon-hills')).getBoundingClientRect().bottom;
-      sky.style.setProperty('--ground', `${Math.round(foot + scrollY)}px`);
+      // It ends just behind the land. Level with its edge, a sliver of sky would show under it.
+      sky.style.setProperty('--ground', `${Math.floor(foot + scrollY) - 2}px`);
     } else {
       sky.style.removeProperty('--ground');
     }
@@ -505,6 +507,7 @@ let showYearly = false;
 let series = null;
 let heroShown = null;
 let heroTween = 0;
+let heroRoom = 0; // the longest number shown while the chart is being read
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -654,6 +657,8 @@ const whenHTML = (iso) => `<span class="when">${iso ? esc(shortDate(iso)) : 'Any
 
 // The hero when nobody is scrubbing the chart: this month's money left.
 function heroDefault() {
+  heroRoom = 0;
+  $('#heroHead').classList.remove('is-reading');
   const s = monthSummary(state, view);
   const B = s.budget.amount;
   setHeroLabel(s.remaining < 0 ? 'Over budget by' : heroLabel(), s.remaining < 0);
@@ -717,29 +722,35 @@ function buildSeries() {
   };
 }
 
+// One day or month on the chart, while a finger, the mouse or an arrow key points at it. Its bills
+// and purchases take the two lines under the number, one each, so nothing below moves.
 function onScrub(i) {
   const p = series.points[i];
   let label;
-  let detail;
+  let lines; // [what, amount]
   if (series.mode === 'step') {
     label = `Left on ${p.label}`;
-    const bits = [
-      ...p.items.map((e) => `${e.name} −${fmt(e.payment)}`),
-      ...(p.buys || []).map((b) => `${b.note || catName(b.cat)} −${fmt(b.amount)}`),
+    lines = [
+      ...p.items.map((e) => [e.name, `−${fmt(e.payment)}`]),
+      ...(p.buys || []).map((b) => [b.note || catName(b.cat), `−${fmt(b.amount)}`]),
     ];
-    if (p.moved) bits.push(`${movedLabel(view, p.rollover)} ${p.moved > 0 ? '−' : '+'}${fmt(Math.abs(p.moved))}`);
-    detail = bits.length ? bits.slice(0, 2).join(', ') + (bits.length > 2 ? ` and ${bits.length - 2} more` : '') : 'Nothing due this day';
+    if (p.moved) lines.push([movedLabel(view, p.rollover), `${p.moved > 0 ? '−' : '+'}${fmt(Math.abs(p.moved))}`]);
+    if (!lines.length) lines.push(['Nothing due this day']);
   } else {
     label = `Left in ${monthLabel(p.month)}`;
-    detail = `${fmt(p.total)} in bills, ${fmt(p.budget)} budget`;
+    lines = [[`${fmt(p.budget)} budget`], [`${fmt(p.total)} in bills`]];
   }
+  const more = lines.length > 2 ? ` and ${lines.length - 2} more` : '';
+  const text = fmt(p.value);
   cancelAnimationFrame(heroTween);
   heroShown = p.value;
+  heroRoom = Math.max(heroRoom, text.length);
   setHeroLabel(label, p.value < 0);
-  setBig($('#remaining'), fmt(p.value));
-  setDelta(detail);
-  if (series.mode === 'step') setHour(i / Math.max(1, series.points.length - 1));
-  $('#scrubReadout').textContent = `${label}: ${fmt(p.value)}. ${detail}.`;
+  setBig($('#remaining'), text, heroRoom);
+  $('#heroHead').classList.add('is-reading');
+  $('#heroDay').innerHTML = lines.slice(0, 2).map(([what, amount], k) => (
+    `<p><span class="hero-day-name">${esc(what)}</span>${amount ? ` <span>${esc(amount)}</span>` : ''}${k ? more : ''}</p>`)).join('');
+  $('#scrubReadout').textContent = `${label}: ${text}. ${lines.slice(0, 2).map((l) => l.join(' ')).join(', ')}${more}.`;
 }
 
 const chartHandlers = { onScrub, onEnd: heroDefault };
@@ -2336,6 +2347,7 @@ function movedLabel(m, r) {
 const dayAmount = (n) => (n >= 10 ? fmtWhole(Math.floor(n)) : fmt(n));
 
 // What happened to an ended month's leftover, or null when there is nothing to say.
+// One line, with the amount only where the big number above it does not say it already.
 function leftoverStatus(m, s) {
   if (!s.budget.from) return null;
   const L = s.leftover;
@@ -2343,12 +2355,9 @@ function leftoverStatus(m, s) {
   if (r && r.to === 'goal') return `Added ${fmt(r.amount)} to ${goalNameOf(r)}`;
   if (Math.abs(L) < 0.01) return null;
   const next = monthName(addMonths(m, 1));
-  if (!r) return L > 0 ? `Ended with ${fmt(L)} left. Carry it over or save it` : `Ended ${fmt(-L)} over budget. Choose what happens`;
-  if (r.to === 'next') {
-    const how = r.auto ? ' automatically' : '';
-    return L > 0 ? `Carried ${fmt(L)} to ${next}${how}` : `Carried ${fmt(-L)} of overspending to ${next}${how}`;
-  }
-  return L > 0 ? `${fmt(L)} stays in ${monthName(m)}` : `Overspending stays in ${monthName(m)}`;
+  if (!r) return L > 0 ? 'Carry it over or save it' : 'Choose what happens';
+  if (r.to === 'next') return `Carried ${L > 0 ? '' : '−'}${fmt(Math.abs(L))} to ${next}${r.auto ? ' automatically' : ''}`;
+  return `Stays in ${monthName(m)}`;
 }
 
 // Under the big number: how much is safe to spend each day, or for an ended month, where its leftover went.

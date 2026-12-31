@@ -23,7 +23,10 @@ export function curve(p) {
   return d;
 }
 
-/** The ground under a ridge line, down to `bottom`. */
+/**
+ * The ground under a ridge line, down to `bottom`. Only the nearest land may reach the edge of a
+ * drawing: anything behind it that ends there too shows as a thin bright line on some screens.
+ */
 export const ground = (line, right, bottom) => `${line}L${right} ${bottom}L-20 ${bottom}Z`;
 
 // Hills behind the money ridge, farthest first. They are only there for depth.
@@ -40,7 +43,7 @@ const NEAR = [
   [[-10, 70], [40, 62], [92, 84], [140, 66], [190, 88], [236, 72], [286, 98], [330, 88], [400, 108]],
   [[-10, 96], [60, 104], [120, 92], [180, 116], [240, 106], [300, 128], [350, 118], [400, 130]],
   [[-10, 142], [70, 128], [150, 140], [230, 130], [310, 150], [400, 146]],
-].map((hill) => ground(curve(hill), 420, 172));
+].map((hill, i) => ground(curve(hill), 420, i < 2 ? 160 : 172));
 
 /** The horizon at the end of the bills, where the sun comes up. */
 export const horizonSVG = () => `

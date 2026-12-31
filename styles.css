@@ -281,6 +281,15 @@ main {
 .hero-head { position: relative; z-index: 1; display: grid; justify-items: start; padding-top: 14px; touch-action: pan-y; }
 .hero-head .big { cursor: pointer; }
 .hero-label-row { display: flex; align-items: center; gap: 2px; margin-top: 4px; }
+/* Two lines that keep their room, so the ridge stays in place from month to month. While a day is
+   read on the ridge, what happened that day stands here instead. */
+.hero-notes { position: relative; display: grid; justify-self: stretch; justify-items: start; align-content: start; min-height: calc((var(--fs-base) + var(--fs-xs)) * 1.4); }
+.hero-day { position: absolute; inset: 0; visibility: hidden; color: #e6edef; font-size: var(--fs-sm); }
+.hero-day p { display: flex; gap: 0.35em; line-height: calc((var(--fs-base) + var(--fs-xs)) * 0.7); white-space: nowrap; }
+.hero-day-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.is-reading .hero-notes > * { visibility: hidden; }
+.is-reading .hero-notes > .hero-day { visibility: visible; }
+.is-reading .eye-btn { opacity: 0; }
 .day-line { color: #e6edef; }
 .day-line strong { color: var(--text); font-weight: 600; }
 .day-line[hidden] { display: none; }
@@ -295,13 +304,16 @@ main {
   align-items: center;
   gap: 2px;
   min-height: 32px;
+  margin: -3.4px 0;
   padding: 2px 0;
   border: 0;
   background: none;
   color: var(--gold);
   text-align: left;
 }
-.day-btn .chev { width: 14px; height: 14px; color: currentColor; }
+.day-btn { max-width: 100%; }
+.day-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-btn .chev { flex: none; width: 14px; height: 14px; color: currentColor; }
 
 /* ---------- charts you can read by dragging ---------- */
 
@@ -312,6 +324,7 @@ main {
   cursor: crosshair;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .chart:focus-visible { outline-offset: -2px; border-radius: var(--r-mark); }
 .chart svg { display: block; overflow: visible; }
@@ -364,7 +377,7 @@ main {
 .ridge-pick:focus-visible { outline-offset: -4px; border-radius: var(--r-md); }
 .has-pick .ridge-pick:not(.is-on) { opacity: 0.86; }
 .axis { position: relative; display: flex; justify-content: space-between; color: var(--muted); font-size: var(--fs-xs); }
-.ridges .axis { padding: 6px max(var(--gutter), calc(50vw - 540px + var(--gutter))) 44px; background: linear-gradient(#0f212b, var(--bg)); }
+.ridges .axis { position: relative; margin-top: -2px; padding: 6px max(var(--gutter), calc(50vw - 540px + var(--gutter))) 44px; background: linear-gradient(#0f212b, var(--bg)); }
 .ridges[hidden] + .pie-body { margin-top: 8px; }
 .ridges:not([hidden]) ~ .ranges { margin-top: -34px; position: relative; }
 

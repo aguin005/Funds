@@ -25,7 +25,7 @@ const stops = (t) => t.page.$$eval('#list > li', (els) => els.map((li) => {
 }));
 
 export default {
-  async 'the ridge shows any day, and the sun follows it'(t) {
+  async 'the ridge shows any day, and the sun shows today'(t) {
     await t.open(seed());
     await t.see('#remaining', '$646.00');
     const near = async (p, what) => t.ok(Math.abs(await hour(t) - p) < 0.001, `${what}, got ${await hour(t)}`);
@@ -37,14 +37,12 @@ export default {
     await over(2);
     await t.see('#remainingLabel', 'Left on Mar 7');
     await t.see('#remaining', '$1,480.00');
-    await t.see('#delta', 'Gas −$20.00');
-    await near(2 / 29, 'the sun should stand where March 7 has it');
+    await t.see('#heroDay', 'Gas −$20.00');
     await over(29);
     await t.see('#remainingLabel', 'Left on Apr 3');
-    await near(1, 'the last day should be the brightest');
+    await near(13 / 29, 'the sky should stay as it is while a day is read');
     await t.page.mouse.move(5, 5);
     await t.see('#remainingLabel', 'Left until payday, Apr 4');
-    await near(13 / 29, 'letting go should bring back today');
     // The arrow keys start from today.
     await t.page.focus('#chart');
     await t.page.keyboard.press('ArrowRight');
@@ -91,7 +89,7 @@ export default {
       const first = top('.path-start');
       const long = parseFloat(document.querySelector('.horizon').style.getPropertyValue('--path'));
       return Math.abs(top('.horizon').top - (first.top + first.height / 2) - long) < 1.5
-        && Math.abs(top('.horizon-hills').bottom - top('#sky').bottom) < 1.5;
+        && Math.abs(top('.horizon-hills').bottom - 2 - top('#sky').bottom) < 1.5;
     });
     // A tap on the scenery does nothing, and a tap on a bill still opens it.
     await t.click('[data-id="m"] [data-action="edit"]');
