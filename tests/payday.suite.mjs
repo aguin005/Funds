@@ -42,7 +42,7 @@ export default {
     await t.see('#monthLabel .m-long', 'March 2031');
     t.ok(await t.page.getAttribute('#monthLabel', 'title') === 'Mar 14 to Apr 15', 'Sunday payday should move to Friday');
     // Due the 15th: still February's to pay, although March has started.
-    await t.see('#upNext', /MAR15 Net line/);
+    await t.see('#upNext', /^Mar 15 Net line/);
     await t.click('#dueRow');
     await t.see('#list', /Net line.*February's budget/);
     await t.click('#list [data-month="2031-02"] .check');
@@ -60,7 +60,7 @@ export default {
     await t.open(seed({ paySchedule: monthly(16, { weekend: 'after' }), expenses: net(16) }), { now: '2031-03-16T09:00:00', hash: '#expenses' });
     await t.see('#list', /Net line.*March's budget/);
     await t.open({ budgets: { '2031-04': 900 }, expenses: net(31) }, { now: '2031-04-20T09:00:00' });
-    await t.see('#upNext', /APR30 Net line/);
+    await t.see('#upNext', /^Apr 30 Net line/);
   },
 
   async 'pay every 2 weeks adds up paychecks in calendar months'(t) {
@@ -75,6 +75,6 @@ export default {
     await t.see('#budgetValue', '$1,630');
     await t.see('#remainingLabel', 'Left to spend');
     await t.click('[data-tab="insights"]');
-    await t.see('#payBody', /Paycheck 1 · Mar 7.*Paycheck 2 · Mar 21/);
+    await t.see('#payBody', /Paycheck 1, Mar 7 .*Paycheck 2, Mar 21 /);
   },
 };

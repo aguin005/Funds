@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#04080d">
   <meta name="color-scheme" content="dark">
   <meta name="description" content="A minimal monthly budget for bills, credit cards, pay later plans and everyday spending. Your data stays on your device.">
   <meta property="og:type" content="website">
@@ -24,7 +24,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=22">
+  <link rel="preload" href="fonts/ysabeau-office.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css?v=23">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -60,9 +61,12 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=22"></script>
+  <script type="module" src="app.js?v=23"></script>
 </head>
 <body>
+  <!-- The night behind every screen. app.js sets its kind, its height and the hour. -->
+  <div class="sky" id="sky" data-sky="home" aria-hidden="true"><i class="sky-day"></i><i class="sky-dawn"></i><svg class="stars" id="stars"></svg></div>
+
   <div class="boot-error" id="bootError" role="alert" hidden>
     <p><strong>Funds did not load correctly.</strong> This can happen right after an update. Your budget and expenses are safe.</p>
     <p class="small" id="bootErrorDetail"></p>
@@ -70,7 +74,7 @@
   </div>
 
   <header class="top" id="top">
-    <div class="brand" aria-label="Funds">funds<span>.</span></div>
+    <h1 class="brand" id="brand">funds</h1>
     <nav class="month" aria-label="Month">
       <button id="prevMonth" class="icon-btn" type="button" aria-label="Previous month">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
@@ -85,17 +89,17 @@
   <nav class="tabbar" id="tabbar" aria-label="Sections">
     <span class="lens" aria-hidden="true"></span>
     <button type="button" data-tab="home" aria-label="Home">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Home</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-6.5 8 6.5v8.5h-5.5v-5h-5v5H4z"/></svg><span>Home</span>
     </button>
     <button type="button" data-tab="expenses" aria-label="Expenses">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg><span>Expenses</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h12V20l-3-2-3 2-3-2-3 2zM9.5 9h5M9.5 13h5"/></svg><span>Expenses</span>
     </button>
     <span class="tab-gap" aria-hidden="true"></span>
     <button type="button" data-tab="insights" aria-label="Insights">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19l5-6 4 3 7-9M15 7h5v5"/></svg><span>Insights</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18L9 9.5l3.5 4.5 3-3.5 5 7.5z"/></svg><span>Insights</span>
     </button>
     <button type="button" data-tab="settings" aria-label="Settings">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span>Settings</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h7M15 8h5M4 16h5M13 16h7M13 5.8v4.4M11 13.8v4.4"/></svg><span>Settings</span>
     </button>
   </nav>
 
@@ -104,7 +108,7 @@
     <section class="screen" id="screen-home" data-screen="home" aria-label="Home">
       <div class="col">
         <section id="setup" class="setup" hidden>
-          <h1>What's your budget this month?</h1>
+          <h2>What's your budget this month?</h2>
           <p class="muted">The amount you have to cover expenses, usually your take-home pay.</p>
           <form id="setupForm" class="inline-form">
             <label class="sr-only" for="setupBudget">Monthly budget</label>
@@ -116,6 +120,7 @@
 
         <section class="hero" aria-labelledby="remainingLabel">
           <div class="hero-head" id="heroHead">
+            <p class="big" id="remaining" title="Tap to hide amounts">$0.00</p>
             <div class="hero-label-row">
               <p class="hero-label" id="remainingLabel">Left to spend</p>
               <button class="eye-btn" id="hideBtn" type="button" aria-pressed="false" aria-label="Hide amounts">
@@ -123,12 +128,11 @@
                 <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.1 3.9M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
               </button>
             </div>
-            <p class="big" id="remaining" title="Tap to hide amounts">$0.00</p>
             <p class="day-line" id="perDay" hidden></p>
             <button class="day-line day-btn" id="leftoverLine" type="button" hidden></button>
             <p class="delta" id="delta"></p>
           </div>
-          <div class="chart" id="chart" tabindex="0" aria-describedby="chartHelp"></div>
+          <div class="chart ridge" id="chart" tabindex="0" aria-describedby="chartHelp"></div>
           <p class="sr-only" id="chartHelp">Use the left and right arrow keys to read values on the chart.</p>
           <p class="sr-only" id="scrubReadout" aria-live="polite"></p>
           <div class="ranges" id="ranges" role="group" aria-label="Chart range">
@@ -220,6 +224,10 @@
         </div>
 
         <section id="billsView" aria-labelledby="expTitle">
+          <div class="owed" id="owed" hidden>
+            <p class="big" id="owedBig"></p>
+            <p class="hero-label" id="owedSub"></p>
+          </div>
           <div class="section-head">
             <h2 class="section-title" id="expTitle">Bills <span class="count" id="countValue"></span></h2>
             <div class="head-actions">
@@ -268,6 +276,27 @@
 
     <!-- Insights -->
     <section class="screen" id="screen-insights" data-screen="insights" aria-label="Insights" hidden>
+      <section id="pieSection" aria-labelledby="pieTitle" hidden>
+        <h2 class="sr-only" id="pieTitle">Spending by category</h2>
+        <div class="plan-head spend-head">
+          <p class="headline" id="pieBig"></p>
+          <p class="plan-sub" id="pieSub"></p>
+        </div>
+        <div class="ridges" id="ridges">
+          <div id="ridgeLand"></div>
+          <ul class="ridge-picks" id="ridgePicks"></ul>
+          <p class="axis" id="ridgeAxis" aria-hidden="true"></p>
+        </div>
+        <div class="pie-body" id="pieBody" hidden>
+          <div class="pie" id="pie"></div>
+          <ul class="pie-list" id="pieList"></ul>
+        </div>
+        <div class="ranges" id="spendAs" role="group" aria-label="Show spending as">
+          <button type="button" data-as="days">By day</button>
+          <button type="button" data-as="pie">Pie</button>
+        </div>
+      </section>
+
       <div class="col">
         <section id="forecastSection" aria-labelledby="forecastTitle" hidden>
           <h2 class="section-title" id="forecastTitle">Payday forecast</h2>
@@ -276,18 +305,9 @@
             <p class="delta" id="forecastDelta"></p>
             <p class="plan-sub" id="forecastSub"></p>
           </div>
-        </section>
-
-        <section id="pieSection" aria-labelledby="pieTitle" hidden>
-          <h2 class="section-title" id="pieTitle">Spending by category</h2>
-          <div class="plan-head">
-            <p class="plan-big" id="pieBig"></p>
-            <p class="plan-sub" id="pieSub"></p>
-          </div>
-          <div class="pie-body" id="pieBody">
-            <div class="pie" id="pie"></div>
-            <ul class="pie-list" id="pieList"></ul>
-          </div>
+          <div class="pace" id="pace"></div>
+          <p class="axis" id="paceAxis" aria-hidden="true"></p>
+          <p class="chart-key"><span><i class="key-line past"></i>So far</span><span><i class="key-line"></i>At your pace</span><span><i class="key-line dashed"></i>The most you can spend</span></p>
         </section>
 
         <section id="recsSection" aria-labelledby="recsTitle">
@@ -305,7 +325,7 @@
           </div>
           <div class="chart plan-chart" id="worthChart" tabindex="0" aria-describedby="chartHelp" hidden></div>
           <p class="sr-only" id="worthReadout" aria-live="polite"></p>
-          <p class="chart-key" id="worthKey" hidden><span class="key-line"></span>So far <span class="key-line dashed"></span>Ahead, with your payments and savings</p>
+          <p class="chart-key" id="worthKey" hidden><span><i class="key-line"></i>So far</span><span><i class="key-line dashed"></i>Ahead, with your payments and savings</span></p>
           <ul class="worth-list" id="worthList"></ul>
         </section>
 
@@ -370,8 +390,10 @@
     <!-- Settings -->
     <section class="screen screen-narrow" id="screen-settings" data-screen="settings" aria-label="Settings" hidden>
       <div class="col">
+        <div class="nights"><p id="nights"></p><span id="moon"></span></div>
+
         <section class="settings-group" aria-labelledby="settingsTitle">
-          <h2 class="section-title" id="settingsTitle">Settings</h2>
+          <h2 class="section-title" id="settingsTitle">Money</h2>
 
           <div class="field">
             <span class="label" id="strategyLabel">Payoff strategy</span>
@@ -647,9 +669,10 @@
 
   <!-- Big keypad: log a purchase, change the budget, or enter a paycheck, hours or a card statement -->
   <dialog id="padDialog" class="pad-dialog" aria-labelledby="padTitle">
+    <svg class="crest" viewBox="0 0 390 40" preserveAspectRatio="none" aria-hidden="true"><path class="crest-land"/><path class="crest-edge"/></svg>
     <div class="sheet pad-sheet">
       <div class="sheet-head">
-        <h2 id="padTitle">Log purchase</h2>
+        <h2 id="padTitle">Log a purchase</h2>
         <button class="icon-btn" type="button" data-close aria-label="Close">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
@@ -658,7 +681,7 @@
         <label><input type="radio" name="padSign" value="add" checked><span>+ Add</span></label>
         <label><input type="radio" name="padSign" value="sub"><span>&minus; Subtract</span></label>
       </div>
-      <p class="pad-amount" id="padAmount" aria-live="polite">$0.00</p>
+      <p class="big pad-amount" id="padAmount" aria-live="polite">$0.00</p>
       <p class="pad-hint" id="padHint" hidden></p>
       <div class="stmt-pad" id="padStmt" hidden>
         <div class="stmt-amounts">
@@ -678,7 +701,7 @@
       <div class="cat-chips" id="padCats" role="radiogroup" aria-label="Category" hidden></div>
       <div class="pad-meta">
         <label class="sr-only" for="padNote">Note</label>
-        <input id="padNote" maxlength="40" autocomplete="off" placeholder="Note (optional)">
+        <input id="padNote" maxlength="40" autocomplete="off" placeholder="Add a note">
         <label class="sr-only" for="padDate">Date</label>
         <input id="padDate" type="date" hidden>
       </div>

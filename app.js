@@ -5,18 +5,19 @@ import {
   daysInMonth, monthTimeline, monthsTimeline, OPTIONAL, isYearly, nextRenewal, monthlyInterest, adjustmentsFor, cashbackFor,
   DEFAULT_CATEGORIES, categorySummary, dailyAllowance, rolloverChoice, spendingShares, spendingTrend, spendingHistory,
   statementFor, statementIn, rolledOver,
-  periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, addDays, daysBetween, paydaysToEnter,
+  periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, startsOnPayday, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=22';
-import { buildRecommendations, budgetForecast } from './insights.js?v=22';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=22';
-import { renderChart, renderPie } from './chart.js?v=22';
-import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=22';
-import { suggestNames, guessType } from './suggest.js?v=22';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=22';
-import { encodeQR, byteCapacity } from './qr.js?v=22';
-import { createKeypad } from './keypad.js?v=22';
-import { enableSwipe } from './swipe.js?v=22';
+} from './logic.js?v=23';
+import { buildRecommendations, budgetForecast } from './insights.js?v=23';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=23';
+import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=23';
+import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=23';
+import { balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=23';
+import { suggestNames, guessType } from './suggest.js?v=23';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=23';
+import { encodeQR, byteCapacity } from './qr.js?v=23';
+import { createKeypad } from './keypad.js?v=23';
+import { enableSwipe } from './swipe.js?v=23';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -190,6 +191,13 @@ const fmtWhole = (n) => {
   }
 };
 
+// Shows a formatted amount large, with small cents, sized so long ones fit.
+function setBig(el, text) {
+  el.innerHTML = esc(text).replace(/[.,]\d\d(?=\D*$)/, '<small>$&</small>');
+  const n = text.length;
+  el.dataset.size = n <= 7 ? 'xl' : n <= 9 ? 'l' : n <= 11 ? 'm' : 's';
+}
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
@@ -229,6 +237,7 @@ function placeToast() {
   const host = sheets.length ? sheets[sheets.length - 1] : document.body;
   if (el.parentElement !== host) host.appendChild(el);
   el.classList.toggle('in-sheet', host !== document.body);
+  el.style.setProperty('--scrolled', `${host === document.body ? 0 : host.scrollTop}px`);
 }
 
 function toast(msg, action = null) {
@@ -282,7 +291,6 @@ const ICONS = {
   calendar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>',
   chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-  bag: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0"/></svg>',
 };
 const REC_ICON = { alert: ICONS.alert, warn: ICONS.alert, tip: ICONS.tip, good: ICONS.check };
 
@@ -320,6 +328,19 @@ function safely(name, fn) {
 /* ---------- tabs ---------- */
 
 const TABS = ['home', 'expenses', 'insights', 'settings'];
+const TITLES = { home: 'funds', expenses: 'Expenses', insights: 'Insights', settings: 'Settings' };
+const entered = new Set();
+let enterTimer;
+
+// Each screen opens once with its own small sunrise. Anything that changes the page ends it.
+function enterScreen(name) {
+  clearTimeout(enterTimer);
+  const first = !!name && !entered.has(name);
+  document.body.classList.toggle('enter', first);
+  if (!first) return;
+  entered.add(name);
+  enterTimer = setTimeout(() => document.body.classList.remove('enter'), 2600);
+}
 
 function showTab(name, { push = true, sub = null } = {}) {
   if (!TABS.includes(name)) name = 'home';
@@ -327,6 +348,8 @@ function showTab(name, { push = true, sub = null } = {}) {
   const changed = name !== tab;
   tab = name;
   document.querySelectorAll('.screen').forEach((el) => { el.hidden = el.dataset.screen !== name; });
+  $('#brand').textContent = TITLES[name];
+  if (changed || !entered.size) enterScreen(name);
   document.querySelectorAll('#tabbar [data-tab]').forEach((b) => {
     if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -346,6 +369,65 @@ function syncExpView() {
   $('#spendView').hidden = expView !== 'spending';
   document.querySelectorAll('.view-seg [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === expView)));
   placeLens($('.view-seg'));
+  placeSky();
+}
+
+/* ---------- the sky ---------- */
+
+// The hour of the night: 0 is the first night of the budget month, 1 is the morning of payday.
+function setHour(p) {
+  for (const el of [$('#sky'), $('#chart')]) el.style.setProperty('--p', p.toFixed(3));
+}
+
+// Where the words are, so that no star sits on them.
+function wordBoxes(limit) {
+  const boxes = [];
+  const add = (r) => { if (r.width && r.top + scrollY < limit) boxes.push({ left: r.left, right: r.right, top: r.top + scrollY, bottom: r.bottom + scrollY }); };
+  for (const root of [$('#top'), $(`#screen-${tab}`)]) {
+    const range = document.createRange();
+    const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (n) => (n.data.trim() && !n.parentElement.closest('svg, .sr-only') ? 1 : 2));
+    while (words.nextNode()) {
+      range.selectNodeContents(words.currentNode);
+      const rects = range.getClientRects();
+      if (rects.length && rects[0].top + scrollY > limit) break;
+      for (const r of rects) add(r);
+    }
+    for (const el of root.querySelectorAll('.btn, .icon-btn, .view-seg, .toggle-chip, .check span, .nights svg')) add(el.getBoundingClientRect());
+  }
+  return boxes;
+}
+
+// Places the sky once the page has its new layout, before it is painted.
+let skyDue = 0;
+const skySoon = () => {
+  cancelAnimationFrame(skyDue);
+  skyDue = requestAnimationFrame(placeSky);
+};
+
+// The sky reaches down to the land, wherever that is: the ridge on Home, or the horizon after the
+// last bill.
+function placeSky() {
+  cancelAnimationFrame(skyDue);
+  safely('sky', () => {
+    const sky = $('#sky');
+    const horizon = tab === 'expenses' && expView === 'bills' ? $('#list .horizon') : null;
+    const land = tab === 'home' ? $('#chart') : horizon;
+    sky.dataset.sky = tab === 'home' ? 'home' : horizon ? 'path' : tab === 'insights' && $('#ridges').offsetHeight ? 'hills' : 'night';
+    if (sky.dataset.sky === 'hills') {
+      sky.style.setProperty('--ground', `${Math.round($('#ridges').getBoundingClientRect().top + scrollY) + 130}px`);
+    } else if (land) {
+      const foot = (tab === 'home' ? land : land.querySelector('.horizon-hills')).getBoundingClientRect().bottom;
+      sky.style.setProperty('--ground', `${Math.round(foot + scrollY)}px`);
+    } else {
+      sky.style.removeProperty('--ground');
+    }
+    if (horizon) {
+      const from = $('#list .path-start');
+      if (from) horizon.style.setProperty('--path', `${Math.round(horizon.getBoundingClientRect().top - from.getBoundingClientRect().top - from.offsetHeight / 2)}px`);
+    }
+    const [w, h] = [sky.clientWidth, sky.clientHeight];
+    drawStars($('#stars'), w, h, wordBoxes(h));
+  });
 }
 
 // The glass lens slides under the open tab, or the chosen view. It appears in place the
@@ -423,7 +505,6 @@ let showYearly = false;
 let series = null;
 let heroShown = null;
 let heroTween = 0;
-let lastChartKey = '';
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -439,7 +520,7 @@ function showHeroValue(value, animate) {
   const from = heroShown;
   heroShown = value;
   if (!animate || hidden || from == null || from === value || reducedMotion()) {
-    el.textContent = fmt(Math.abs(value));
+    setBig(el, fmt(Math.abs(value)));
     return;
   }
   const start = performance.now();
@@ -447,7 +528,7 @@ function showHeroValue(value, animate) {
   const step = (now) => {
     const t = Math.min(1, (now - start) / duration);
     const eased = 1 - (1 - t) ** 3;
-    el.textContent = fmt(Math.abs(from + (value - from) * eased));
+    setBig(el, fmt(Math.abs(from + (value - from) * eased)));
     if (t < 1) heroTween = requestAnimationFrame(step);
   };
   heroTween = requestAnimationFrame(step);
@@ -553,22 +634,23 @@ function renderUpNext(s) {
     return;
   }
   $('#upNext').innerHTML = rows.map(({ e, due, month }) => {
-    const [y, mo, d] = (due || `${billMonth(state, e, month)}-01`).split('-').map(Number);
-    const mon = dateText(y, mo, 1, { month: 'short' }).toUpperCase();
     const late = !!due && due < today && view === nowMonth() && !OPTIONAL.includes(e.type);
     const soon = late ? '' : soonText(due, today, OPTIONAL.includes(e.type));
     const kind = soon
       || (e.type === 'bnpl' ? `Pay later, ${bnplRemaining(e, billMonth(state, e, month))} left` : TYPES[e.type].label);
     return `
       <li>
-        <button class="next-row" type="button" data-next="${esc(e.id)}" aria-label="${esc(`${e.name}, ${fmt(e.payment)}, ${due ? `due ${shortDate(due)}` : 'no due day'}${late ? ', late' : ''}`)}">
-          <span class="date-badge${late ? ' is-late' : ''}" aria-hidden="true"><span>${esc(mon)}</span><strong>${due ? d : '–'}</strong></span>
+        <button class="next-row${late ? ' is-late' : ''}" type="button" data-next="${esc(e.id)}" aria-label="${esc(`${e.name}, ${fmt(e.payment)}, ${due ? `due ${shortDate(due)}` : 'no due day'}${late ? ', late' : ''}`)}">
+          ${whenHTML(due)}
           <span class="row-text"><span class="row-title">${esc(e.name)}</span><span class="row-sub${late ? ' flag' : soon ? ' soon' : ''}">${late ? 'Late' : esc(kind)}</span></span>
           <span class="row-value">${esc(fmt(e.payment))}</span>
         </button>
       </li>`;
   }).join('');
 }
+
+// The date that opens a row: "Dec 21", or "Any day" when it has none.
+const whenHTML = (iso) => `<span class="when">${iso ? esc(shortDate(iso)) : 'Any day'}</span>`;
 
 // The hero when nobody is scrubbing the chart: this month's money left.
 function heroDefault() {
@@ -578,6 +660,10 @@ function heroDefault() {
   showHeroValue(s.remaining, true);
   $('#scrubReadout').textContent = '';
   safely('day line', () => renderDayLine(s));
+  // A month that is over ends in daylight, and one still to come waits in the dark.
+  const r = periodRange(state, view);
+  const now = nowMonth();
+  setHour(view === now ? daysBetween(r.start, todayISO()) / Math.max(1, r.days - 1) : monthDiff(view, now) > 0 ? 1 : 0);
 
   if (series && series.mode === 'line') {
     const first = series.points[0];
@@ -591,7 +677,7 @@ function heroDefault() {
     return;
   }
   if (B > 0) {
-    setDelta(hidden ? `${fmt(s.committed)} committed` : `${fmt(s.committed)} committed · ${Math.round((s.committed / B) * 100)}% of budget`, s.committed > B ? 'down' : 'up');
+    setDelta(hidden ? `${fmt(s.committed)} committed` : `${fmt(s.committed)} committed, ${Math.round((s.committed / B) * 100)}% of budget`, s.committed > B ? 'down' : 'up');
   } else {
     setDelta(s.committed ? `${fmt(s.committed)} committed, set a budget` : 'Set a budget to get started');
   }
@@ -599,22 +685,23 @@ function heroDefault() {
 
 function buildSeries() {
   const range = state.settings.chartRange || '1M';
-  const lime = cssVar('--lime');
-  const red = cssVar('--red');
-  const zero = fmtWhole(0);
+  const zeroLabel = fmtWhole(0);
 
   if (range === '1M') {
     const t = monthTimeline(state, view);
-    const points = t.points.map((p) => ({ ...p, label: shortDate(p.date) }));
+    const { paidMap } = monthSummary(state, view);
+    const points = t.points.map((p) => ({
+      ...p,
+      label: shortDate(p.date),
+      mark: p.items.length ? (p.items.every((e) => paidMap[e.id]) ? 'paid' : 'due') : '',
+    }));
     const end = points[points.length - 1].value;
     return {
       mode: 'step',
       start: t.start,
       points,
       marker: view === nowMonth() ? daysBetween(t.range.start, todayISO()) : null,
-      splitAt: view === nowMonth() ? daysBetween(t.range.start, todayISO()) : null,
-      color: end < 0 ? red : lime,
-      zeroLabel: zero,
+      zeroLabel,
       summary: `Money left through ${monthLabel(view)}, from ${fmt(t.start)} down to ${fmt(end)} as payments come due and purchases are logged.`,
     };
   }
@@ -625,8 +712,7 @@ function buildSeries() {
     mode: 'line',
     points,
     marker: null,
-    color: points.some((p) => p.value < 0) ? red : lime,
-    zeroLabel: zero,
+    zeroLabel,
     summary: `Money left after expenses for ${n} months from ${monthLabel(view)}: ${points.map((p) => `${p.label} ${fmt(p.value)}`).join(', ')}.`,
   };
 }
@@ -650,8 +736,9 @@ function onScrub(i) {
   cancelAnimationFrame(heroTween);
   heroShown = p.value;
   setHeroLabel(label, p.value < 0);
-  $('#remaining').textContent = fmt(p.value);
+  setBig($('#remaining'), fmt(p.value));
   setDelta(detail);
+  if (series.mode === 'step') setHour(i / Math.max(1, series.points.length - 1));
   $('#scrubReadout').textContent = `${label}: ${fmt(p.value)}. ${detail}.`;
 }
 
@@ -661,10 +748,7 @@ function renderChartArea() {
   series = buildSeries();
   heroDefault();
   const range = state.settings.chartRange || '1M';
-  const key = `${view}|${range}`;
-  const animate = key !== lastChartKey && lastChartKey !== '';
-  lastChartKey = key;
-  renderChart($('#chart'), series, chartHandlers, { animate });
+  renderRidge($('#chart'), series, chartHandlers);
   document.querySelectorAll('#ranges button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.range === range)));
 }
 
@@ -730,6 +814,8 @@ function render() {
   safely('trends', renderTrends);
   safely('breakdown', () => renderBreakdown(s));
   safely('settings', renderSettings);
+  if (window.fundsReady) enterScreen(null);
+  skySoon();
 }
 
 // The last tips drawn, by id, so a tap on one can find what its button does.
@@ -776,6 +862,36 @@ function renderForecast() {
     sub += ` Leaves out ${f.big.length === 1 ? 'a one-time buy' : `${f.big.length} one-time buys`}: ${f.big.map((p) => `${p.note || catName(p.cat)}, ${fmt(p.amount)}`).join('; ')}.`;
   }
   $('#forecastSub').textContent = sub;
+  renderForecastPlot(f);
+}
+
+// The forecast drawn: what was left to spend each day, and where the usual pace leads from here.
+let paceShown = null;
+function renderForecastPlot(f) {
+  paceShown = f;
+  const s = monthSummary(state, view);
+  const r = periodRange(state, view);
+  const today = daysBetween(r.start, todayISO()) + 1;
+  const start = round2(s.budget.amount - s.total);
+  const past = [[0, start]];
+  for (let d = 1; d < today; d += 1) {
+    const day = addDays(r.start, d - 1);
+    past.push([d, round2(start - s.purchases.reduce((t, p) => (p.date <= day ? t + (Number(p.amount) || 0) : t), 0))]);
+  }
+  past.push([today, f.have]);
+  const box = $('#pace').parentElement.querySelectorAll('.pace, #paceAxis, .chart-key');
+  box.forEach((el) => { el.hidden = f.have <= 0; });
+  if (f.have <= 0) return;
+  const out = f.left < 0 && f.runsOut ? daysBetween(r.start, f.runsOut) + 1 : null;
+  const last = f.payday || r.end;
+  const at = renderPace($('#pace'), {
+    past,
+    to: out != null ? [out, 0, true] : [r.days, f.left, false],
+    days: r.days,
+    summary: `${fmt(f.have)} left to spend now, ${out != null ? `gone around ${shortDate(f.runsOut)}` : `about ${fmtWhole(f.left)} left on ${shortDate(last)}`} at your pace.`,
+  });
+  const where = at.now / at.width;
+  $('#paceAxis').innerHTML = `<span>${where < 0.2 ? '' : esc(shortDate(r.start))}</span><span class="axis-at" style="left:${(where * 100).toFixed(1)}%">today</span><span>${where > 0.8 ? '' : esc(shortDate(last))}</span>`;
 }
 
 function renderRecs() {
@@ -850,11 +966,10 @@ $('#recsHidden').addEventListener('click', () => {
 
 /* ---------- bill rows ---------- */
 
-// One short subtitle line per row: when it is due and the single most useful detail.
+// One short subtitle per row: the single most useful detail. Its date opens the row.
 function metaFor(e, skipped = false, late = false) {
   const bits = [];
   const bm = billMonth(state, e, view);
-  const day = dueLabel(e);
 
   if (skipped) {
     bits.push('<span>Not counted this month</span>');
@@ -865,9 +980,7 @@ function metaFor(e, skipped = false, late = false) {
     return bits.join('');
   }
 
-  if (late) bits.push(`<span class="flag">Was due ${day}</span>`);
-  // "On the 1st" for a day of the month, "On Jan 1" for a date.
-  else if (day) bits.push(`<span>${OPTIONAL.includes(e.type) ? (budgetStartDay(state) > 1 ? 'On' : 'On the') : 'Due'} ${day}</span>`);
+  if (late) bits.push('<span class="flag">Late</span>');
 
   if (e.type === 'bnpl') {
     const left = bnplRemaining(e, bm);
@@ -894,20 +1007,11 @@ function metaFor(e, skipped = false, late = false) {
   return bits.join('');
 }
 
-// Subtitle for a yearly subscription that renews in another month.
-function upcomingMeta(e) {
+// When a yearly subscription renews in another month: "Mar 4", or "March" without a day.
+function renewalText(e) {
   const when = nextRenewal(e, view);
   const [y, mo] = when.split('-').map(Number);
-  const opts = e.dueDay ? { month: 'short', day: 'numeric' } : { month: 'long' };
-  const date = dateText(y, mo, Math.min(e.dueDay || 1, daysInMonth(when)), opts);
-  return `<span>Renews ${esc(date)}</span><span>Yearly</span>`;
-}
-
-// When a bill is due: "15th" in calendar months, or a date like "Jan 1" when the budget
-// starts on payday, since its bills cross into the next calendar month.
-function dueLabel(e) {
-  if (!e.dueDay) return null;
-  return budgetStartDay(state) > 1 ? shortDate(dueDate(state, e, view)) : ordinal(e.dueDay);
+  return dateText(y, mo, Math.min(e.dueDay || 1, daysInMonth(when)), e.dueDay ? { month: 'short', day: 'numeric' } : { month: 'long' });
 }
 
 // Unpaid and past its due date in the current month. Contributions and transfers are never late.
@@ -959,16 +1063,18 @@ function detailFor(e) {
 }
 
 // A list row. With `swipe`, it slides to reveal "Paid" on the left and Edit and Remove on the right.
-// `month` is set when the row belongs to another budget month than the one being viewed.
-function rowHTML({ id, cls = '', left = '', name, meta, amount, swipe = null, rightLabel = 'Paid', label, month = null }) {
+// `month` is set when the row belongs to another budget month than the one being viewed, and
+// `days` is how far it stands from the one before it on the path to payday.
+function rowHTML({ id, cls = '', when = '', left = '', name, meta, amount, swipe = null, rightLabel = 'Paid', label, month = null, days = null }) {
   const under = swipe ? `
         <div class="swipe-under" aria-hidden="true">
           <span class="swipe-paid">${ICONS.check} ${esc(rightLabel)}</span>
           <span class="swipe-btns"><button type="button" tabindex="-1" data-swipe-act="edit">Edit</button><button type="button" tabindex="-1" class="swipe-remove" data-swipe-act="remove">Remove</button></span>
         </div>` : '';
   return `
-      <li class="item ${cls}" data-id="${esc(id)}"${month ? ` data-month="${esc(month)}"` : ''}${swipe ? ` data-swipe="${swipe}"` : ''}>${under}
+      <li class="item ${cls}" data-id="${esc(id)}"${month ? ` data-month="${esc(month)}"` : ''}${swipe ? ` data-swipe="${swipe}"` : ''}${days != null ? ` style="--days:${days}"` : ''}>${under}
         <div class="item-row">
+          <span class="when">${esc(when)}</span>
           ${left}
           <button class="item-main" type="button" data-action="edit" aria-label="${esc(label || `Edit ${name}`)}">
             <span class="item-text"><span class="item-name">${esc(name)}</span><span class="item-meta">${meta}</span></span>
@@ -992,7 +1098,8 @@ function renderList(s) {
   $('#sortSelect').value = SORTS[sort] ? sort : 'due';
   $('#paidLastBtn').setAttribute('aria-pressed', String(!!paidLast));
 
-  const billRow = (e, { isPaid, late, meta, month = null }) => {
+  const now = nowMonth();
+  const billRow = ({ e, due, isPaid, late, meta, month = null }, days = null) => {
     const [done] = doneWord(e);
     const check = `
           <button class="check" type="button" data-action="toggle" aria-pressed="${isPaid}" aria-label="${isPaid ? `Mark not ${done.toLowerCase()}` : `Mark ${done.toLowerCase()}`}: ${esc(e.name)}">
@@ -1001,6 +1108,7 @@ function renderList(s) {
     return rowHTML({
       id: e.id,
       cls: `${isPaid ? 'is-paid' : ''} ${late ? 'is-late' : ''}`,
+      when: due ? shortDate(due) : 'Any day',
       left: check,
       name: e.name,
       meta,
@@ -1008,27 +1116,36 @@ function renderList(s) {
       swipe: 'bill',
       rightLabel: isPaid ? `Not ${done.toLowerCase()}` : done,
       month,
+      days,
     });
   };
-  const counted = ordered.map((e) => {
+  const own = ordered.map((e) => {
     const late = isLate(e, s.paidMap);
-    return billRow(e, { isPaid: !!s.paidMap[e.id], late, meta: metaFor(e, false, late) });
+    return { e, due: dueDate(state, e, view), isPaid: !!s.paidMap[e.id], late, meta: metaFor(e, false, late) };
   });
   // Bills the months on either side pay for: last month's come first, next month's after this
   // month's unpaid ones. They say whose budget they are in, since this month's totals leave them out.
   const today = todayISO();
   const crossRow = ({ e, due, month }) => {
     const late = due < today && !OPTIONAL.includes(e.type);
-    const day = shortDate(due);
-    const when = late ? `<span class="flag">Was due ${esc(day)}</span>` : `<span>${OPTIONAL.includes(e.type) ? 'On' : 'Due'} ${esc(day)}</span>`;
-    return billRow(e, { isPaid: false, late, meta: `${when}<span>${esc(monthName(month))}'s budget</span>`, month });
+    return { e, due, isPaid: false, late, month, meta: `${late ? '<span class="flag">Late</span>' : ''}<span>${esc(monthName(month))}'s budget</span>` };
   };
-  const firstPaid = paidLast ? ordered.findIndex((e) => s.paidMap[e.id]) : -1;
-  counted.splice(firstPaid < 0 ? counted.length : firstPaid, 0, ...crossing.filter((x) => x.month > view).map(crossRow));
-  counted.unshift(...crossing.filter((x) => x.month < view).map(crossRow));
+  const firstPaid = paidLast ? own.findIndex((x) => x.isPaid) : -1;
+  const ahead = firstPaid < 0 ? own : own.slice(0, firstPaid);
+  const behind = firstPaid < 0 ? [] : own.slice(firstPaid);
+  ahead.push(...crossing.filter((x) => x.month > view).map(crossRow));
+  ahead.unshift(...crossing.filter((x) => x.month < view).map(crossRow));
+
+  // By due date, the bills stand along the path to payday, as far apart as the days between them.
+  const onPath = own.length > 0 && $('#sortSelect').value === 'due';
+  $('#list').classList.toggle('is-path', onPath);
+  const counted = onPath ? pathRows(ahead, billRow, today) : ahead.map((x) => billRow(x));
+  if (onPath && behind.length) counted.push(`<li class="list-head">${behind.length === 1 ? '1 bill' : `${behind.length} bills`} paid, ${esc(fmt(s.paid))}</li>`);
+  counted.push(...behind.map((x) => billRow(x)));
   const notCounted = skipped.map((e) => rowHTML({
     id: e.id,
     cls: 'is-skipped',
+    when: e.dueDay ? shortDate(dueDate(state, e, view)) : '',
     left: `
           <button class="check include" type="button" data-action="include" aria-label="Count ${esc(e.name)} in ${esc(monthLabel(view))}">
             <span>${ICONS.plus}</span>
@@ -1047,15 +1164,79 @@ function renderList(s) {
       yearly.push(...s.upcoming.map((e) => rowHTML({
         id: e.id,
         cls: 'is-upcoming',
+        when: renewalText(e),
         left: `<span class="slot-icon">${ICONS.calendar}</span>`,
         name: e.name,
-        meta: upcomingMeta(e),
+        meta: '<span>Renews yearly</span>',
         amount: fmt(e.payment),
         swipe: 'skip',
       })));
     }
   }
-  $('#list').innerHTML = [...counted, ...notCounted, ...yearly].join('');
+  glideRows($('#list'), () => { $('#list').innerHTML = [...counted, ...notCounted, ...yearly].join(''); });
+
+  // What the bills still take.
+  $('#owed').hidden = !s.items.length;
+  setBig($('#owedBig'), fmt(s.due));
+  const n = own.filter((x) => !x.isPaid).length;
+  const until = startsOnPayday(state) ? 'payday' : monthName(addMonths(view, 1));
+  $('#owedSub').textContent = n
+    ? `still due, ${n} bill${n === 1 ? '' : 's'} ${view !== now ? `in ${monthName(view)}` : startsOnPayday(state) ? 'before payday' : 'this month'}`
+    : `due. Clear sky until ${until}.`;
+}
+
+// The path from tonight, past each bill, down to where the sun comes up.
+function pathRows(rows, billRow, today) {
+  const r = periodRange(state, view);
+  const morning = addDays(r.end, 1);
+  const out = [];
+  let from = null;
+  // Days from the stop before. The first stop has none before it, and a bill without a date
+  // stands with the one above it.
+  const gap = (day) => {
+    const n = from && day ? Math.max(0, daysBetween(from, day)) : 0;
+    if (day && (!from || day > from)) from = day;
+    return n;
+  };
+  let waiting = view === nowMonth();
+  const tonight = () => {
+    waiting = false;
+    const days = gap(today);
+    out.push(`<li class="tonight${out.length ? '' : ' path-start'}" style="--days:${days}"><span class="when">${esc(shortDate(today))}</span><i></i><span>Today</span></li>`);
+  };
+  for (const x of rows) {
+    if (waiting && (!x.due || x.due >= today)) tonight();
+    const days = gap(x.due);
+    const row = billRow(x, days);
+    out.push(out.length ? row : row.replace('class="item ', 'class="item path-start '));
+  }
+  if (waiting) tonight();
+  const what = startsOnPayday(state) ? 'Payday' : `${monthName(addMonths(view, 1))} begins`;
+  const [y, mo, d] = morning.split('-').map(Number);
+  out.push(`<li class="horizon" style="--days:${gap(morning)}"><i class="horizon-sun"></i>${horizonSVG()}<span class="horizon-name">${esc(what)}, ${esc(dateText(y, mo, d, { weekday: 'long', month: 'short', day: 'numeric' }))}</span></li>`);
+  return out;
+}
+
+// After a bill is marked, its light flares, and every row that changed place glides there.
+let glideFrom = null;
+function glideRows(list, change) {
+  const id = glideFrom;
+  glideFrom = null;
+  if (!id || reducedMotion() || !list.offsetWidth) {
+    change();
+    return;
+  }
+  // A bill can stand here twice, for two budget months.
+  const key = (li) => `${li.dataset.id}|${li.dataset.month || ''}`;
+  const tops = () => new Map([...list.querySelectorAll('.item')].map((li) => [key(li), li.getBoundingClientRect().top]));
+  const was = tops();
+  change();
+  const is = tops();
+  for (const li of list.querySelectorAll('.item')) {
+    const dy = was.get(key(li)) - is.get(key(li));
+    if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 640, easing: 'cubic-bezier(.16, .9, .25, 1)' });
+    if (li.dataset.id === id) li.classList.add('is-flaring');
+  }
 }
 
 // Mark a bill paid for budget month `month`. While looking at the current month this also updates
@@ -1100,6 +1281,7 @@ function togglePaid(id, month = view) {
   } else {
     balance = markPaid(e, month);
   }
+  glideFrom = id;
   save();
   render();
   // Always shown, so an Undo left over from an earlier change cannot take this one back too.
@@ -1178,7 +1360,7 @@ function renderBreakdown(s) {
   const share = (amt) => {
     if (!(s.budget.amount > 0) || hidden) return '';
     const p = (amt / s.budget.amount) * 100;
-    return ` · ${p > 0 && p < 1 ? '<1' : Math.round(p)}%`;
+    return `, ${p > 0 && p < 1 ? '<1' : Math.round(p)}%`;
   };
   const labelOf = (type) => (type === 'spending' ? 'Everyday spending' : TYPES[type].label);
   $('#breakdown').innerHTML = rows.map(([type, amt]) => `
@@ -1217,9 +1399,9 @@ function openType(type) {
   $('#typeList').innerHTML = [
     ...items.map((e) => {
       const late = isLate(e, s.paidMap);
-      return rowHTML({ id: e.id, cls: `${s.paidMap[e.id] ? 'is-paid' : ''} ${late ? 'is-late' : ''}`, name: e.name, meta: metaFor(e, false, late), amount: fmt(e.payment) });
+      return rowHTML({ id: e.id, cls: `${s.paidMap[e.id] ? 'is-paid' : ''} ${late ? 'is-late' : ''}`, when: e.dueDay ? shortDate(dueDate(state, e, view)) : 'Any day', name: e.name, meta: metaFor(e, false, late), amount: fmt(e.payment) });
     }),
-    ...upcoming.map((e) => rowHTML({ id: e.id, cls: 'is-upcoming', name: e.name, meta: upcomingMeta(e), amount: fmt(e.payment) })),
+    ...upcoming.map((e) => rowHTML({ id: e.id, cls: 'is-upcoming', when: renewalText(e), name: e.name, meta: '<span>Renews yearly</span>', amount: fmt(e.payment) })),
   ].join('');
   typeDialog.showModal();
 }
@@ -1270,9 +1452,9 @@ function buyRow(p) {
   return rowHTML({
     id: p.id,
     cls: 'is-buy',
-    left: `<span class="slot-icon">${ICONS.bag}</span>`,
+    when: shortDate(p.date),
     name: p.note || catName(p.cat),
-    meta: `<span>${esc(catName(p.cat))}</span><span>${esc(shortDate(p.date))}</span>`,
+    meta: p.note ? `<span>${esc(catName(p.cat))}</span>` : '',
     amount: fmt(p.amount),
     swipe: 'buy',
     label: `Edit purchase: ${p.note || catName(p.cat)}`,
@@ -1382,6 +1564,12 @@ $('#addCat').addEventListener('click', () => openCategory());
 /* ---------- keypad sheet: log a purchase or change the budget ---------- */
 
 const padDialog = $('#padDialog');
+{
+  // The sheet's top edge is a ridge.
+  const line = curve([[-10, 22], [48, 14], [96, 24], [150, 8], [206, 26], [262, 16], [318, 30], [400, 20]]);
+  padDialog.querySelector('.crest-edge').setAttribute('d', line);
+  padDialog.querySelector('.crest-land').setAttribute('d', `${line}L400 41L-10 41Z`);
+}
 const pad = createKeypad($('#keypad'), () => updatePad());
 let padMode = { kind: 'buy', id: null };
 let padCat = null;
@@ -1582,6 +1770,23 @@ $('#stmtApr').addEventListener('input', (ev) => {
   showStatementResult();
 });
 
+// What a purchase leaves for each day until payday, while it is typed. '' when it is in another
+// month or there is no budget.
+function leavesText(amount) {
+  const now = nowMonth();
+  const date = $('#padDate').value;
+  const s = monthSummary(state, now);
+  if (!(s.budget.amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || periodOf(state, date) !== now) return '';
+  // Editing one that is already counted gives its old amount back first.
+  const old = state.purchases.find((p) => p.id === padMode.id);
+  const left = round2(s.remaining + (old && periodOf(state, old.date) === now ? Number(old.amount) || 0 : 0) - amount);
+  if (left < 0) return amount ? `${fmt(-left)} more than you have left` : `Already ${fmt(-left)} over budget`;
+  const a = dailyAllowance(left, now, new Date(), state);
+  if (!amount) return a.days === 1 ? `${dayAmount(left)} left to spend today` : `${dayAmount(a.perDay)} a day is yours to spend`;
+  return a.days === 1 ? `Leaves ${dayAmount(left)} for today`
+    : `Leaves ${dayAmount(a.perDay)} a day until ${startsOnPayday(state) ? 'payday' : monthName(addMonths(now, 1))}`;
+}
+
 function updatePad() {
   if (padMode.kind === 'statement') {
     $('#padError').textContent = '';
@@ -1591,7 +1796,7 @@ function updatePad() {
   }
   const buf = pad.text();
   const amount = $('#padAmount');
-  amount.textContent = padMode.kind === 'hours' ? `${buf || '0'} h` : realFmt(pad.value());
+  setBig(amount, padMode.kind === 'hours' ? `${buf || '0'} h` : realFmt(pad.value()));
   amount.classList.toggle('is-empty', !buf);
   if (padMode.kind === 'hours') {
     const rate = Number(state.work?.rate) || 0;
@@ -1604,7 +1809,8 @@ function updatePad() {
   } else if (padMode.kind === 'paycheck') {
     $('#padSave').textContent = 'Save paycheck';
   } else {
-    $('#padSave').textContent = padMode.id ? 'Save' : 'Log purchase';
+    $('#padHint').textContent = leavesText(pad.value());
+    $('#padSave').textContent = padMode.id ? 'Save' : buf ? `Log ${realFmt(pad.value())} for ${catName(padCat)}` : 'Log purchase';
   }
 }
 
@@ -1621,7 +1827,7 @@ function openPad(kind, opts = {}) {
   $('#padSign').hidden = isBuy || isPay || isHours || isStatement;
   $('#padCats').hidden = !isBuy;
   $('#padDate').hidden = !isBuy && !isHours;
-  $('#padHint').hidden = !isHours && !isStatement;
+  $('#padHint').hidden = !isBuy && !isHours && !isStatement;
   $('#padToBill').hidden = !isBuy || !!opts.id;
   $('#padDelete').hidden = !opts.id && !(isPay && state.paychecks[opts.date] != null);
   if (isStatement) {
@@ -1637,18 +1843,16 @@ function openPad(kind, opts = {}) {
     pad.set(had != null ? Number(had) : est && est.estimate ? est.amount : 0, { replace: true, places: moneyPlaces() });
   } else if (isBuy) {
     const p = opts.id ? state.purchases.find((x) => x.id === opts.id) : null;
-    $('#padTitle').textContent = p ? 'Edit purchase' : 'Log purchase';
+    $('#padTitle').textContent = p ? 'Edit purchase' : 'Log a purchase';
     const wanted = p ? p.cat : state.settings.lastCat;
     padCat = catOf(wanted) ? wanted : state.categories[0].id;
     renderPadCats();
     $('#padNote').value = p ? p.note || '' : '';
-    $('#padNote').placeholder = 'Note (optional), like Trader Joe\'s';
     $('#padDate').value = p ? p.date : defaultBuyDate();
     pad.set(p ? p.amount : 0, { replace: true, places: moneyPlaces() });
   } else {
     document.querySelector(`input[name="padSign"][value="${opts.sign === 'sub' ? 'sub' : 'add'}"]`).checked = true;
     $('#padNote').value = '';
-    $('#padNote').placeholder = 'Note (optional), like Bonus';
     pad.set(0, { places: moneyPlaces() });
   }
   updatePad();
@@ -1661,6 +1865,7 @@ $('#padCats').addEventListener('click', (ev) => {
   if (!btn) return;
   padCat = btn.dataset.cat;
   renderPadCats();
+  updatePad();
 });
 
 $('#padSign').addEventListener('change', updatePad);
@@ -1677,12 +1882,17 @@ function syncHoursPad() {
 }
 
 $('#padDate').addEventListener('change', () => {
-  if (padMode.kind === 'hours') syncHoursPad();
-  else syncBuyDate();
+  if (padMode.kind === 'hours') {
+    syncHoursPad();
+  } else {
+    syncBuyDate();
+    updatePad();
+  }
 });
 $('#padToday').addEventListener('click', () => {
   $('#padDate').value = todayISO();
   syncBuyDate();
+  updatePad();
 });
 
 // Typing on a keyboard works too, except while writing the note or picking a date.
@@ -1828,7 +2038,7 @@ function syncTypeFields() {
     savings: 'Marking the transfer done adds it, plus a month of interest, to the balance.',
     roth: 'Optional, for your net worth. Marking the contribution done adds it to the value.',
   }[type] || 'Marking it paid takes the payment, minus a month of interest, off the balance.';
-  expenseForm.elements.payment.placeholder = { credit: 'Minimum or planned', savings: '0 if none' }[type] || '0.00';
+  expenseForm.elements.payment.placeholder = { credit: 'Minimum', savings: '0 if none' }[type] || '0.00';
   expenseForm.elements.apr.placeholder = type === 'savings' ? '3.6' : '24.99';
   const earns = type === 'credit' && parseNumber(expenseForm.elements.cashback.value) > 0;
   expenseForm.querySelectorAll('[data-cashback]').forEach((el) => { el.hidden = !earns; });
@@ -2535,7 +2745,7 @@ function renderPlan() {
     return;
   }
   $('#planBig').textContent = `Debt-free by ${monthLabel(plan.debtFree)}`;
-  $('#planSub').textContent = `${fmt(plan.total)} across ${debts} debt${debts === 1 ? '' : 's'} · ${duration(plan.months)} · about ${fmt(plan.interest)} in interest · ${strategy}`;
+  $('#planSub').textContent = `${fmt(plan.total)} across ${debts} debt${debts === 1 ? '' : 's'}, ${duration(plan.months)}, about ${fmt(plan.interest)} in interest, ${strategy}`;
   if (plan.baseline && isFinite(plan.baseline.months)) {
     const months = plan.baseline.months - plan.months;
     const saved = plan.baseline.interest - plan.interest;
@@ -2551,7 +2761,7 @@ function renderPlan() {
     dots: plan.timeline.length <= 14,
     points: plan.timeline.map((p) => ({ ...p, label: p.start ? 'Now' : monthLabel(p.month, true) })),
     marker: null,
-    color: cssVar('--lime'),
+    color: cssVar('--gold'),
     zeroLabel: fmtWhole(0),
     summary: `Total debt from ${fmt(plan.total)} now to zero by ${monthLabel(plan.debtFree)}.`,
   };
@@ -2628,7 +2838,7 @@ function renderWorth() {
     points: ws.points.map((p) => ({ ...p, label: p.kind === 'now' ? 'Now' : monthLabel(p.month, true) })),
     marker: ws.nowIndex,
     splitAt: ws.nowIndex,
-    color: end.value < cur.value ? cssVar('--red') : cssVar('--lime'),
+    color: end.value < cur.value ? cssVar('--red') : cssVar('--gold'),
     zeroLabel: fmtWhole(0),
     summary: `Net worth ${signed(cur.value)} now${ws.since ? `, from ${signed(ws.since.value)} in ${monthLabel(ws.since.month)}` : ''}${ws.ahead ? `, and ${signed(ws.ahead.value)} by ${monthLabel(ws.ahead.month)} on your plan` : ''}.`,
   };
@@ -2663,17 +2873,47 @@ function renderWorth() {
 
 const shareText = (p) => (p < 0.01 ? '<1%' : p > 0.99 && p < 1 ? '>99%' : `${Math.round(p * 100)}%`);
 
-// What the pie shows, and the category picked on it. With none picked, its words are about the largest.
+// What the ridges and the pie show, and the category picked on them. With none picked, the words
+// are about the largest.
 let pie = { rows: [], total: 0, when: '' };
 let pieCat = null;
+// 'days' draws a ridge for each category, with a peak on every day it was spent on. 'pie' is a pie.
+const SPEND_AS_KEY = 'funds:spendAs';
+let spendAs = 'days';
+try { if (localStorage.getItem(SPEND_AS_KEY) === 'pie') spendAs = 'pie'; } catch { /* private mode */ }
+
+function drawRidges() {
+  if (!pie.rows.length) return;
+  const { range, last } = pie;
+  renderRidges($('#ridgeLand'), pie.rows, last);
+  $('#ridgePicks').innerHTML = pie.rows.map((r, i) => `
+    <li style="--i:${i}"><button class="ridge-pick" type="button" data-slice="${esc(r.id)}"><b>${esc(r.name)}</b><span class="ridge-share">${esc(shareText(r.share))}</span><span class="row-value">${esc(fmt(r.spent))}</span></button></li>`).join('');
+  const end = addDays(range.start, last);
+  const mid = last >= 6 ? shortDate(addDays(range.start, Math.round(last / 2))) : '';
+  $('#ridgeAxis').innerHTML = `<span>${last ? esc(shortDate(range.start)) : ''}</span><span>${esc(mid)}</span><span>${end === todayISO() ? 'today' : esc(shortDate(end))}</span>`;
+}
+
+$('#spendAs').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-as]');
+  if (!btn) return;
+  spendAs = btn.dataset.as;
+  try { localStorage.setItem(SPEND_AS_KEY, spendAs); } catch { /* private mode */ }
+  showSlice(pieCat);
+  placeSky();
+});
 
 function renderPieChart() {
   const now = nowMonth();
   // A month that has not started yet has no spending, so the pie shows this month, like the trends.
   const m = monthDiff(view, now) < 0 ? now : view;
-  pie = { ...spendingShares(state, m), when: `in ${monthName(m)}${m === now ? ' so far' : ''}` };
+  const range = periodRange(state, m);
+  pie = { ...spendingShares(state, m), range, when: `in ${monthName(m)}${m === now ? ' so far' : ''}` };
   $('#pieSection').hidden = !pie.rows.length;
   if (!pie.rows.length) return;
+  // Up to today, or a later day that already has a purchase.
+  const days = pie.rows.flatMap((r) => r.days.map(([d]) => d));
+  pie.last = m === now ? Math.max(daysBetween(range.start, todayISO()), ...days) : range.days - 1;
+  drawRidges();
   const colorOf = (r) => `var(--cat-${r.color})`;
   renderPie($('#pie'), pie.rows.map((r) => ({ id: r.id, share: r.share, color: colorOf(r), label: shareText(r.share) })),
     `Spending ${pie.when}: ${pie.rows.map((r) => `${r.name} ${shareText(r.share)}`).join(', ')}`);
@@ -2693,27 +2933,33 @@ function renderPieChart() {
 function showSlice(id) {
   const r = pie.rows.find((x) => x.id === id);
   const said = r || pie.rows[0];
+  const byDay = spendAs === 'days';
   $('#pieBig').textContent = `${said.share === 1 ? 'All of it' : shareText(said.share)} went to ${said.name}`;
-  $('#pieSub').textContent = `${fmt(said.spent)}${said.share === 1 ? '' : ` of ${fmt(pie.total)}`} spent ${pie.when}`;
-  $('#pieBody').classList.toggle('has-pick', !!r);
-  for (const el of $('#pieBody').querySelectorAll('[data-slice]')) {
-    const on = !!r && el.dataset.slice === r.id;
-    el.classList.toggle('is-on', on);
-    if (el.matches('button')) el.setAttribute('aria-pressed', String(el.dataset.slice === pieCat));
+  const top = said.days.reduce((a, b) => (b[1] > a[1] ? b : a));
+  const peak = byDay ? `, ${said.days.length === 1 ? 'all' : 'most'} on ${shortDate(addDays(pie.range.start, top[0])).replace(' ', '\u00a0')}` : '';
+  $('#pieSub').textContent = `${fmt(said.spent)}${said.share === 1 ? '' : ` of ${fmt(pie.total)}`} spent ${pie.when}${peak}`;
+  $('#ridges').hidden = !byDay;
+  $('#pieBody').hidden = byDay;
+  document.querySelectorAll('#spendAs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.as === spendAs)));
+  for (const box of [$('#ridges'), $('#pieBody')]) {
+    box.classList.toggle('has-pick', !!r);
+    for (const el of box.querySelectorAll('[data-slice]')) {
+      el.classList.toggle('is-on', !!r && el.dataset.slice === r.id);
+      if (el.matches('button')) el.setAttribute('aria-pressed', String(el.dataset.slice === pieCat));
+    }
   }
 }
 
-{
-  const body = $('#pieBody');
+for (const box of [$('#ridges'), $('#pieBody')]) {
   const sliceAt = (ev) => ev.target.closest('[data-slice]')?.dataset.slice ?? null;
-  // Tap a slice or its row to pick it, and again to let go. A mouse shows each one it passes.
-  body.addEventListener('click', (ev) => {
+  // Tap a ridge, a slice or a row to pick it, and again to let go. A mouse shows each one it passes.
+  box.addEventListener('click', (ev) => {
     const id = sliceAt(ev);
     pieCat = id === pieCat ? null : id;
     showSlice(pieCat);
   });
-  body.addEventListener('pointerover', (ev) => { if (ev.pointerType === 'mouse') showSlice(sliceAt(ev) ?? pieCat); });
-  body.addEventListener('pointerleave', () => showSlice(pieCat));
+  box.addEventListener('pointerover', (ev) => { if (ev.pointerType === 'mouse') showSlice(sliceAt(ev) ?? pieCat); });
+  box.addEventListener('pointerleave', () => showSlice(pieCat));
 }
 
 /* ---------- spending trends ---------- */
@@ -2845,12 +3091,12 @@ function renderPaychecks() {
   $('#payBody').innerHTML = plan.groups.map((g, i) => `
     <div class="pay-group">
       <div class="pay-head">
-        <span class="pay-title">Paycheck ${i + 1} · ${esc(shortDate(g.date))}</span>
+        <span class="pay-title">Paycheck ${i + 1}, ${esc(shortDate(g.date))}</span>
         <span class="pay-left ${g.left < 0 ? 'down' : ''}">${g.left < 0 ? 'Short ' : ''}${esc(fmt(Math.abs(g.left)))}${g.left < 0 ? '' : ' left'}</span>
       </div>
       <p class="pay-sub">${esc(fmt(g.amount))}${howMuch(g)}, covers ${esc(fmt(g.total))} in bills</p>
       <ul class="pay-bills">${g.bills.length ? g.bills.map((b) => `
-        <li><span class="${b.early ? 'early' : ''}">${esc(b.e.name)}${b.date ? ` · ${b.early ? `due ${crosses ? shortDate(b.date) : `the ${ordinal(b.due)}`}, before this payday` : when(b)}` : ''}</span><span>${esc(fmt(b.e.payment))}</span></li>`).join('') : '<li><span>No bills due before the next paycheck</span><span></span></li>'}
+        <li><span class="${b.early ? 'early' : ''}">${esc(b.e.name)}${b.date ? `, ${b.early ? `due ${crosses ? shortDate(b.date) : `the ${ordinal(b.due)}`}, before this payday` : when(b)}` : ''}</span><span>${esc(fmt(b.e.payment))}</span></li>`).join('') : '<li><span>No bills due before the next paycheck</span><span></span></li>'}
       </ul>
     </div>`).join('');
 }
@@ -2990,12 +3236,6 @@ const workForm = $('#workForm');
 let sheetCard = null;
 
 const timeCardClose = () => Number(state.work?.close) || 15;
-const dateBadge = (iso) => {
-  if (!iso) return '<span class="date-badge" aria-hidden="true"><span>&nbsp;</span><strong>–</strong></span>';
-  const [y, mo, d] = iso.split('-').map(Number);
-  const mon = dateText(y, mo, 1, { month: 'short' }).toUpperCase();
-  return `<span class="date-badge" aria-hidden="true"><span>${esc(mon)}</span><strong>${d}</strong></span>`;
-};
 
 // One row on Home: a payday, the time card it pays, and what the hours come to.
 function hoursRow({ title, payday, card, hours, gross, net, open }) {
@@ -3007,7 +3247,7 @@ function hoursRow({ title, payday, card, hours, gross, net, open }) {
   return `
     <li>
       <button class="next-row" type="button" data-card="${esc(card.start)}" aria-label="${esc(label)}">
-        ${dateBadge(payday)}
+        ${payday ? whenHTML(payday) : '<span class="when"></span>'}
         <span class="row-text"><span class="row-title">${esc(title)}</span><span class="row-sub">${esc(sub)}</span></span>
         <span class="row-end"><span class="row-value">${esc(fmt(value))}</span><span class="row-sub">${kind}</span></span>
       </button>
@@ -3304,7 +3544,21 @@ $('#goalList').addEventListener('click', (ev) => {
 
 /* ---------- settings ---------- */
 
+// The nights left until the next payday, or the next month without a pay schedule. The moon
+// wanes with them.
+function renderNights() {
+  const today = todayISO();
+  const r = periodRange(state, nowMonth());
+  const pay = state.paySchedule ? paydayAfter(state.paySchedule, today) : null;
+  const next = pay || addDays(r.end, 1);
+  const n = daysBetween(today, next);
+  const [y, mo, d] = next.split('-').map(Number);
+  $('#nights').innerHTML = `${pay ? 'Next payday is' : 'A new month begins'} <b>${esc(dateText(y, mo, d, { weekday: 'long', month: 'short', day: 'numeric' }))}</b>, ${n === 1 ? 'in one night' : `in ${n} nights`}`;
+  $('#moon').innerHTML = moonSVG(n / r.days);
+}
+
 function renderSettings() {
+  renderNights();
   const { strategy, currency, lastExport } = state.settings;
   document.querySelectorAll('input[name="strategy"]').forEach((r) => { r.checked = r.value === strategy; });
   $('#strategyHelp').textContent = strategy === 'snowball'
@@ -3814,7 +4068,10 @@ function watchWidth(el, redraw) {
     }
   }).observe(el);
 }
-watchWidth($('#chart'), () => { if (series) renderChart($('#chart'), series, chartHandlers); });
+watchWidth($('#chart'), () => { if (series) renderRidge($('#chart'), series, chartHandlers); });
+watchWidth($('#ridgeLand'), () => { drawRidges(); if (pie.rows.length) showSlice(pieCat); });
+watchWidth($('#pace'), () => { if (paceShown) renderForecastPlot(paceShown); });
+new ResizeObserver(skySoon).observe($('main'));
 watchWidth($('#planChart'), () => { if (planSeries) renderPlan(); });
 watchWidth($('#worthChart'), () => { if (worthSeries) renderWorth(); });
 

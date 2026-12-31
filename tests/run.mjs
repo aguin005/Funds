@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 process.env.TZ = 'America/Chicago';
 const TESTS = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(TESTS);
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 const load = (dir) => createRequire(path.join(dir, 'x.js'))('playwright').chromium;
 let chromium;
 try { chromium = load(ROOT); } catch { chromium = load(execSync('npm root -g').toString().trim()); }

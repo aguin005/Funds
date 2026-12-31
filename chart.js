@@ -1,5 +1,7 @@
-// Charts drawn as inline SVG: a minimal line chart, with a crosshair you can drag (or move
-// with arrow keys) to read the value at any point, and a pie.
+// Charts drawn as inline SVG: the money ridge on Home, a minimal line chart (both with a line you
+// can drag, or move with arrow keys, to read any point), the category ridges, the payday forecast
+// and a pie.
+import { W, curve, ground, farHills } from './sky.js?v=23';
 
 const NS = 'http://www.w3.org/2000/svg';
 const PAD_TOP = 30;
@@ -136,9 +138,7 @@ export function renderChart(container, series, handlers, opts = {}) {
     }, { once: true });
   }
 
-  let current = null;
   const show = (i) => {
-    current = i;
     const p = series.points[i];
     const x = xAt(i);
     vline.setAttribute('x1', x);
@@ -153,34 +153,190 @@ export function renderChart(container, series, handlers, opts = {}) {
     handlers.onScrub(i);
   };
   const hide = () => {
-    current = null;
     cross.setAttribute('visibility', 'hidden');
     handlers.onEnd();
   };
-  const indexAt = (clientX) => {
-    const rect = container.getBoundingClientRect();
-    const frac = Math.min(1, Math.max(0, (clientX - rect.left - PAD_X) / span));
+  const indexAt = (px) => {
+    const frac = Math.min(1, Math.max(0, (px - PAD_X) / span));
     if (series.mode === 'step') return Math.min(n - 1, Math.floor(frac * n));
     return Math.round(frac * (n - 1));
   };
+  scrub(container, { n, marker: series.marker, indexAt, show, hide });
+}
 
-  container.onpointerdown = (ev) => show(indexAt(ev.clientX));
-  container.onpointermove = (ev) => {
-    if (ev.pointerType === 'mouse' || ev.buttons || ev.pressure > 0) show(indexAt(ev.clientX));
-  };
-  container.onpointerleave = () => current != null && hide();
-  container.onpointercancel = () => current != null && hide();
-  container.onpointerup = (ev) => { if (ev.pointerType !== 'mouse') hide(); };
+// Reads a chart by finger, mouse or arrow keys. `indexAt` turns a place in the chart into a point.
+function scrub(container, { n, marker, indexAt, show, hide }) {
+  let current = null;
+  const pick = (i) => { current = i; show(i); };
+  const end = () => { if (current != null) { current = null; hide(); } };
+  const at = (ev) => pick(indexAt(ev.clientX - container.getBoundingClientRect().left));
+  container.onpointerdown = at;
+  container.onpointermove = (ev) => { if (ev.pointerType === 'mouse' || ev.buttons || ev.pressure > 0) at(ev); };
+  container.onpointerleave = end;
+  container.onpointercancel = end;
+  container.onpointerup = (ev) => { if (ev.pointerType !== 'mouse') end(); };
   container.onkeydown = (ev) => {
     if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
       ev.preventDefault();
-      const start = current ?? (series.marker ?? (ev.key === 'ArrowLeft' ? n : -1));
-      show(Math.min(n - 1, Math.max(0, start + (ev.key === 'ArrowRight' ? 1 : -1))));
-    } else if (ev.key === 'Escape' && current != null) {
-      hide();
+      const start = current ?? (marker ?? (ev.key === 'ArrowLeft' ? n : -1));
+      pick(Math.min(n - 1, Math.max(0, start + (ev.key === 'ArrowRight' ? 1 : -1))));
+    } else if (ev.key === 'Escape') {
+      end();
     }
   };
-  container.onblur = () => current != null && hide();
+  container.onblur = end;
+}
+
+/* ---------- the money ridge ---------- */
+
+const RIDGE_TOP = 40;
+const RIDGE_FOOT = 54;
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const drawn = new WeakMap(); // the values each ridge shows now, so a change can move from them
+
+/**
+ * The money left, as the nearest ridge of a landscape: `series` is the same as for renderChart,
+ * and a point may have `mark`, 'due' or 'paid', for a light on the ridge. The sun stands behind
+ * it, as high as the CSS variable --p says (0 is the first night, 1 is payday).
+ */
+export function renderRidge(container, series, handlers) {
+  const n = series.points.length;
+  container.textContent = '';
+  if (!n) return;
+  const w = Math.max(200, container.clientWidth);
+  const h = Math.max(180, container.clientHeight);
+  const low = h - RIDGE_FOOT;
+  const edge = series.mode === 'step' ? 14 : 28;
+  const goal = series.points.map((p) => p.value);
+  const lead = series.mode === 'step' ? series.start : goal[0];
+  const min = Math.min(0, lead, ...goal);
+  const max = Math.max(min + 1, lead, ...goal);
+  const y = (v) => low - ((v - min) / (max - min)) * (low - RIDGE_TOP);
+  const x = (i) => (n === 1 ? w / 2 : edge + (i / (n - 1)) * (w - edge * 2));
+  const short = goal[n - 1] < 0;
+
+  // The horizon the sun climbs over: the farthest hill or the ridge itself, whichever is higher.
+  const sunX = w * (340 / W);
+  const horizon = Math.min(RIDGE_TOP + (60 / 206) * (low - RIDGE_TOP), y(goal[Math.round(((sunX - edge) / (w - edge * 2)) * (n - 1))]));
+  const hills = farHills(w, RIDGE_TOP, low - RIDGE_TOP, h);
+  const lights = series.points.map((p, i) => (p.mark || series.mode === 'line' ? `<g class="ridge-light ${p.mark || ''}" data-i="${i}"><circle r="2.6"/></g>` : '')).join('');
+  const zero = min < 0 ? `<line class="chart-zero" x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}"/><text class="chart-axis" x="24" y="${y(0) - 6}">${series.zeroLabel}</text>` : '';
+  container.innerHTML = `
+    <svg class="ridge-svg${short ? ' is-short' : ''}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img">
+      <defs>
+        <linearGradient id="rf0"><stop offset=".25" stop-color="#1c3f52"/><stop offset=".62" stop-color="#4f6a72"/><stop offset="1" stop-color="#d59a70"/></linearGradient>
+        <linearGradient id="rf1"><stop offset=".3" stop-color="#15303f"/><stop offset=".65" stop-color="#35505a"/><stop offset="1" stop-color="#a8705a"/></linearGradient>
+        <linearGradient id="rf2"><stop offset=".4" stop-color="#0f2430"/><stop offset="1" stop-color="#6a4540"/></linearGradient>
+        <radialGradient id="rsun"><stop offset=".2" stop-color="#fff8e6"/><stop offset=".34" stop-color="#ffe3ad" stop-opacity=".9"/><stop offset=".6" stop-color="#ffc27e" stop-opacity=".35"/><stop offset="1" stop-color="#ffb26b" stop-opacity="0"/></radialGradient>
+        <linearGradient id="rnear" x1="0" y1="${RIDGE_TOP}" x2="0" y2="${low + 14}" gradientUnits="userSpaceOnUse"><stop stop-color="#0b1a23"/><stop offset="1" class="ridge-ground"/></linearGradient>
+        <linearGradient id="rrim" x1="0" x2="${w}" gradientUnits="userSpaceOnUse"><stop stop-color="#8fb4c4" stop-opacity=".35"/><stop offset=".5" class="rim-mid"/><stop offset="1" class="rim-end"/></linearGradient>
+        <filter id="rsoft" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur stdDeviation="4"/></filter>
+      </defs>
+      <circle class="ridge-sun" cx="${sunX}" cy="${horizon + 28}" r="64" fill="url(#rsun)"/>
+      <path class="far f0" d="${hills[0]}" fill="url(#rf0)"/><path class="far f1" d="${hills[1]}" fill="url(#rf1)"/><path class="far f2" d="${hills[2]}" fill="url(#rf2)"/>
+      <path class="far-dark" d="${hills[0]}"/>
+      <g class="ridge-front">
+        <path class="rim-glow" filter="url(#rsoft)"/><path class="ridge-land" fill="url(#rnear)"/>${zero}<path class="rim"/>${lights}
+        <g class="ridge-here" visibility="hidden"><path class="ridge-beam" d="M0 -6V-46"/><circle class="ridge-halo" r="11"/><circle class="ridge-dot" r="4"/></g>
+      </g>
+    </svg>`;
+  const svg = container.firstElementChild;
+  svg.setAttribute('aria-label', series.summary);
+  const $ = (sel) => svg.querySelector(sel);
+  const here = $('.ridge-here');
+  let shown = goal;
+  let picked = null;
+  const paint = () => {
+    const line = curve([[-20, y(series.mode === 'step' ? series.start : shown[0])], ...shown.map((v, i) => [x(i), y(v)]), [w + 20, y(shown[n - 1])]]);
+    $('.ridge-land').setAttribute('d', ground(line, w + 20, h));
+    $('.rim').setAttribute('d', line);
+    $('.rim-glow').setAttribute('d', line);
+    for (const g of svg.querySelectorAll('.ridge-light')) g.setAttribute('transform', `translate(${x(+g.dataset.i)} ${y(shown[+g.dataset.i])})`);
+    const i = picked ?? series.marker;
+    here.setAttribute('visibility', i == null ? 'hidden' : 'visible');
+    if (i != null) here.setAttribute('transform', `translate(${x(i)} ${y(shown[i])})`);
+  };
+
+  // A purchase or a changed bill moves the land from where it was.
+  const key = `${series.mode}|${n}|${series.points[0].label}`;
+  const was = drawn.get(container);
+  drawn.set(container, { key, values: goal });
+  if (was && was.key === key && !calm() && was.values.some((v, i) => v !== goal[i])) {
+    const t0 = performance.now();
+    const step = (now) => {
+      if (!svg.isConnected) return;
+      const k = 1 - (1 - Math.min(1, Math.max(0, (now - t0) / 800))) ** 3;
+      shown = k < 1 ? goal.map((v, i) => was.values[i] + (v - was.values[i]) * k) : goal;
+      paint();
+      if (k < 1) requestAnimationFrame(step);
+    };
+    shown = was.values;
+    requestAnimationFrame(step);
+  }
+  paint();
+
+  scrub(container, {
+    n,
+    marker: series.marker,
+    indexAt: (px) => Math.round(Math.min(1, Math.max(0, (px - edge) / (w - edge * 2))) * (n - 1)),
+    show: (i) => { picked = i; here.classList.add('is-moved'); paint(); handlers.onScrub(i); },
+    hide: () => { picked = null; here.classList.remove('is-moved'); paint(); handlers.onEnd(); },
+  });
+}
+
+/* ---------- category ridges ---------- */
+
+export const RIDGE_ROW = 58;
+const RIDGE_UP = 62;
+const RIDGE_PEAK = 54;
+const mix = (a, b, t) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(' ')})`;
+
+/**
+ * One ridge per category, one behind the other. `rows` are [{ id, days: [[day number, amount]] }],
+ * and `last` is the last day number. A peak is a day with purchases, taller for more money.
+ */
+export function renderRidges(container, rows, last) {
+  const w = Math.max(200, container.clientWidth);
+  const h = RIDGE_UP + rows.length * RIDGE_ROW;
+  const most = Math.max(...rows.flatMap((r) => r.days.map(([, amount]) => amount)));
+  const steps = 90;
+  const bumps = rows.map((r) => Array.from({ length: steps + 1 }, (_, k) => {
+    const day = -0.8 + (k / steps) * (last + 1.6);
+    return r.days.reduce((t, [d, amount]) => t + amount * Math.exp(-(((day - d) / 0.62) ** 2) / 2), 0) / most;
+  }));
+  const tallest = Math.max(1, ...bumps.flat());
+  container.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${rows.map((r, i) => {
+    const base = RIDGE_UP + i * RIDGE_ROW;
+    const line = curve(bumps[i].map((v, k) => [(k / steps) * w, base - (v / tallest) * RIDGE_PEAK - 1]));
+    const fill = mix([69, 105, 117], [15, 33, 43], rows.length === 1 ? 0.4 : i / (rows.length - 1));
+    return `<g class="spend-ridge" data-slice="" style="--i:${i}"><path d="${line}L${w} ${h}L0 ${h}Z" fill="${fill}"/><path class="spend-edge" d="${line}"/></g>`;
+  }).join('')}</svg>`;
+  container.querySelectorAll('.spend-ridge').forEach((g, i) => { g.dataset.slice = rows[i].id; });
+}
+
+/* ---------- the payday forecast ---------- */
+
+/**
+ * What is left to spend, day by day. `past` are [day number, amount] up to now, `to` is where the
+ * usual pace leads, and `days` is the whole budget month. The dashed line spends it all, evenly.
+ */
+export function renderPace(container, { past, to, days, summary }) {
+  const w = Math.max(200, container.clientWidth);
+  const h = 132;
+  const top = Math.max(1, ...past.map(([, v]) => v));
+  const x = (d) => 2 + (d / days) * (w - 10);
+  const y = (v) => 10 + (1 - Math.max(0, v) / top) * (h - 20);
+  const [nowX, nowY] = [x(past.at(-1)[0]), y(past.at(-1)[1])];
+  const [toX, toY] = [x(to[0]), y(to[1])];
+  container.innerHTML = `
+    <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img">
+      <path class="pace-floor" d="M0 ${y(0)}H${w}"/><path class="pace-most" d="M${nowX} ${nowY}L${x(days)} ${y(0)}"/>
+      <path class="pace-ahead" d="M${nowX} ${nowY}L${toX} ${toY}"/>${past.length > 1 ? `<path class="pace-past" d="${curve(past.map(([d, v]) => [x(d), y(v)]))}"/>` : ''}
+      <g class="pace-end${to[2] ? ' is-out' : ''}"><circle class="pace-glow" cx="${toX}" cy="${toY}" r="15"/><circle cx="${toX}" cy="${toY}" r="4.5"/></g>
+      <circle class="pace-now" cx="${nowX}" cy="${nowY}" r="4"/>
+    </svg>`;
+  container.firstElementChild.setAttribute('aria-label', summary);
+  return { now: nowX, end: toX, width: w };
 }
 
 const PIE = 168;

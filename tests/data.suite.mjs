@@ -117,7 +117,7 @@ export default {
     });
     await page.reload();
     await page.waitForFunction(() => window.fundsReady);
-    t.ok(stopped.length === 12, `the worker stopped ${stopped.length} of 12 old files`);
+    t.ok(stopped.length === 13, `the worker stopped ${stopped.length} of 13 old files`);
     await context.close();
   },
 };

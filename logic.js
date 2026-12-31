@@ -601,14 +601,22 @@ export function purchasesIn(state, m) {
     .sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0));
 }
 
-// Spending per category in month m. Purchases whose category was removed count as Other.
-export function categorySummary(state, m) {
-  const cats = (state.categories && state.categories.length ? state.categories : DEFAULT_CATEGORIES);
+const categoriesOf = (state) => (state.categories && state.categories.length ? state.categories : DEFAULT_CATEGORIES);
+
+// Finds the category id a purchase counts under. One whose category was removed counts as Other.
+function categoryFinder(cats) {
   const known = new Set(cats.map((c) => c.id));
-  const fallback = cats.find((c) => c.id === 'other') || cats[cats.length - 1];
+  const fallback = (cats.find((c) => c.id === 'other') || cats[cats.length - 1]).id;
+  return (p) => (known.has(p.cat) ? p.cat : fallback);
+}
+
+// Spending per category in month m.
+export function categorySummary(state, m) {
+  const cats = categoriesOf(state);
+  const idOf = categoryFinder(cats);
   const totals = new Map(cats.map((c) => [c.id, { ...c, spent: 0, count: 0 }]));
   for (const p of purchasesIn(state, m)) {
-    const row = totals.get(known.has(p.cat) ? p.cat : fallback.id);
+    const row = totals.get(idOf(p));
     row.spent = round2(row.spent + (Number(p.amount) || 0));
     row.count += 1;
   }
@@ -628,15 +636,24 @@ function categoryColors(cats) {
   return new Map(cats.map((c) => [c.id, c.id === 'other' ? 0 : own.indexOf(c.id) + 1 || free.shift() || 0]));
 }
 
-// Each category's share of the spending in month m, largest first.
+// Each category's share of the spending in month m, largest first. `days` are the days it was
+// spent on, [[days after the month's first, amount]], in order.
 export function spendingShares(state, m) {
   const cats = categorySummary(state, m);
   const colors = categoryColors(cats);
   const total = round2(cats.reduce((t, c) => t + c.spent, 0));
+  const idOf = categoryFinder(cats);
+  const { start } = periodRange(state, m);
+  const byDay = new Map(cats.map((c) => [c.id, new Map()]));
+  for (const p of purchasesIn(state, m)) {
+    const days = byDay.get(idOf(p));
+    const n = daysBetween(start, p.date);
+    days.set(n, round2((days.get(n) || 0) + (Number(p.amount) || 0)));
+  }
   const rows = cats
     .filter((c) => c.spent > 0)
     .sort((a, b) => b.spent - a.spent)
-    .map((c) => ({ id: c.id, name: c.name, spent: c.spent, share: c.spent / total, color: colors.get(c.id) }));
+    .map((c) => ({ id: c.id, name: c.name, spent: c.spent, share: c.spent / total, color: colors.get(c.id), days: [...byDay.get(c.id)].sort((a, b) => a[0] - b[0]) }));
   return { total, rows };
 }
 
@@ -649,16 +666,15 @@ const monthOnly = (m) => {
 
 // Spending per category in budget month m, counting only its first `through` days when given.
 function spendingBy(state, m, through = null) {
-  const cats = state.categories && state.categories.length ? state.categories : DEFAULT_CATEGORIES;
-  const known = new Set(cats.map((c) => c.id));
-  const fallback = (cats.find((c) => c.id === 'other') || cats[cats.length - 1]).id;
+  const cats = categoriesOf(state);
+  const idOf = categoryFinder(cats);
   const byCat = new Map(cats.map((c) => [c.id, 0]));
   const r = periodRange(state, m);
   const last = through != null ? addDays(r.start, through - 1) : r.end;
   let total = 0;
   for (const p of state.purchases || []) {
     if (!inRange(p, r) || p.date > last) continue;
-    const id = known.has(p.cat) ? p.cat : fallback;
+    const id = idOf(p);
     const amt = Number(p.amount) || 0;
     byCat.set(id, byCat.get(id) + amt);
     total += amt;

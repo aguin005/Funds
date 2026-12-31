@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/app-icon.png" width="128" height="128" alt="Funds app icon: a lime green f on black">
+  <img src="docs/app-icon.png" width="128" height="128" alt="Funds app icon: a golden line that steps down to a sunrise">
 </p>
 
 <h1 align="center">Funds</h1>
@@ -14,15 +14,16 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="190" alt="Home screen showing $1,012.31 left until payday on Jan 5, $34 a day for 29 days, a chart of the pay month, Budget, Spent and Still due, and the next three bills">
-  <img src="docs/screenshots/payday.png" width="190" alt="Just after payday, Funds asks How much did you get paid on Dec 4, with Enter amount and Same, $3,150.00 buttons">
-  <img src="docs/screenshots/bills.png" width="190" alt="Bills list with Affirm, Netflix, Chase Freedom and a car loan due, and rent and savings marked paid">
-  <img src="docs/screenshots/log-purchase.png" width="190" alt="Log purchase sheet with a large keypad entering $18.50 for Dining">
-  <img src="docs/screenshots/card-statement.png" width="190" alt="Chase Freedom statement of $500.00 with $300.00 being paid: $200.00 rolls over, about $4.17 in interest next month at 24.99% APR, above a large keypad">
-  <img src="docs/screenshots/debt-free-plan.png" width="190" alt="Debt-free plan showing Debt-free by April 2029 with a payoff chart and paycheck plan">
-  <img src="docs/screenshots/net-worth.png" width="190" alt="Net worth of $4,831.50, up $631.50 since November, with a line chart that turns dashed for the months ahead and rows for savings, Roth IRA, credit cards, loans and pay later">
-  <img src="docs/screenshots/spending-pie.png" width="190" alt="Spending by category: 42% went to Dining, $78.00 of $187.20 spent in December so far, with a pie of Dining 42%, Groceries 34% and Gas 24%">
-  <img src="docs/screenshots/spending-trends.png" width="190" alt="Spending trends showing spending up 97% from November, bars for October, November and December, and Dining up 212%, Groceries down 8% and Gas new this month">
+  <img src="docs/screenshots/home.png" width="190" alt="Home screen under a night sky: $600.36 left until payday on Apr 4, $37 a day for 16 days, a ridge that steps down with each bill toward a glowing horizon, Budget, Spent and Still due, and the next bills">
+  <img src="docs/screenshots/payday.png" width="190" alt="Just after payday, under a dark sky, Funds asks How much did you get paid on Mar 5, with Enter amount and Same, $2,700 buttons">
+  <img src="docs/screenshots/bills.png" width="190" alt="Bills on a path that starts today, $1,288.50 still due: Car insurance on Mar 21, Blue card on Mar 24, Desk chair on Mar 26 and Student loan on Mar 28, each with a glowing light">
+  <img src="docs/screenshots/log-purchase.png" width="190" alt="Log a purchase sheet with a ridge for its top edge and a large keypad: $18.50 for Dining leaves $36 a day until payday">
+  <img src="docs/screenshots/card-statement.png" width="190" alt="Blue card statement of $500.00 with $300.00 being paid: $200.00 rolls over, about $3.67 in interest next month at 22% APR, above a large keypad">
+  <img src="docs/screenshots/debt-free-plan.png" width="190" alt="Debt-free plan showing Debt-free by May 2033 with a payoff chart and the order the two debts are paid off">
+  <img src="docs/screenshots/net-worth.png" width="190" alt="Net worth of $6,380.00, up $720.00 since February, with a line chart that turns dashed for the months ahead and rows for savings, Roth IRA, credit cards, loans and pay later">
+  <img src="docs/screenshots/spending-ridges.png" width="190" alt="Spending by day: 41% went to Groceries, with a ridge for each of five categories and a peak on every day with a purchase">
+  <img src="docs/screenshots/spending-pie.png" width="190" alt="The same spending as a pie: Groceries 41%, Gas 19%, Dining 19%, Shopping 15% and Fun 6%, above a payday forecast of about $245 left">
+  <img src="docs/screenshots/spending-trends.png" width="190" alt="Spending trends showing spending up 7% from February, bars for January, February and March, and Groceries down 25%, Gas up 79% and Shopping new this month">
 </p>
 
 ## About Funds
@@ -34,7 +35,7 @@ No account, no ads and no bank login. Everything you enter stays on your phone.
 ## Features
 
 ### See what's left at a glance
-One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day until payday, like "$34 a day for 29 days". The chart steps down on each due date and purchase, solid for the days behind you and dashed for the days ahead, so you can drag across it to see where you will be on any day. Below it, three tiles show your budget, what you have spent and what is still due, and **Up next** lists the next three bills with their dates, saying "Due tomorrow" or "Due in 3 days" when one is less than a week away. Switch to 3M, 6M or 1Y to look ahead.
+One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day until payday, like "$34 a day for 29 days". The ridge below them is your money through the pay month: it drops on each due date and purchase, with a light for every bill, and you can drag across it to see where you will be on any day. The sky behind it is one long night, and the sun comes up as payday gets closer. Under the ridge are your budget, what you have spent and what is still due, and **Up next** lists the next three bills with their dates, saying "Due tomorrow" or "Due in 3 days" when one is less than a week away. Switch to 3M, 6M or 1Y to look ahead.
 
 ### A budget that runs from payday to payday
 Tell Funds when you get paid: weekly, every 2 weeks, twice a month or monthly. If you are paid monthly or twice a month, each budget month starts on payday instead of the 1st. Paid on the 5th? December's budget runs from Dec 5 up to your January payday, and a bill due on the 3rd comes out of the paycheck before it, since that is the money that pays it.
@@ -54,7 +55,7 @@ Paid by the hour? Turn on **Hours and pay rate** in Settings with your hourly ra
 - **A calendar of your hours.** Tap **Hours and pay** on Home for a full-screen calendar of one time card, with its payday and what it comes to. Each day shows its hours and today is ringed. Tap a day to log, change or remove its hours, with Undo, and use the arrows to step between time cards.
 
 ### Every kind of bill in one list
-Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills, monthly and yearly subscriptions, savings and Roth IRA contributions, with the account value for your net worth. Start typing a name like Netflix or Chase and Funds fills in the type for you.
+Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills, monthly and yearly subscriptions, savings and Roth IRA contributions, with the account value for your net worth. Sorted by due date, they stand along a path from today to the sunrise on payday, spaced by the days between them, with the total still due on top. Start typing a name like Netflix or Chase and Funds fills in the type for you.
 
 ### Swipe to pay
 Swipe a bill right to mark it paid. Card and loan balances drop by your payment, with a month of interest counted, or by exactly what you chose to pay when the card has a statement. Savings balances grow with each transfer and their APY. Swipe left to edit or remove. Marking paid and removing each come with a one-tap Undo.
@@ -71,7 +72,7 @@ Tap a credit card and add its **statement**: type the statement balance and how 
 The interest is an estimate: one month on the part you did not pay. New purchases usually start to collect interest too until you pay a statement in full.
 
 ### Log a purchase in two taps
-A big keypad and category chips make logging lunch or gas fast. The cents fill in on their own, so typing 1850 is $18.50. Catching up on another day? Funds keeps the date you picked for the rest of the day, with **Use today** to go back. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over. A category past its limit says by how much, like "$30.00 over".
+A big keypad and one-tap categories make logging lunch or gas fast. The cents fill in on their own, so typing 1850 is $18.50, and as you type, Funds shows what the purchase leaves, like "Leaves $35 a day until payday". Catching up on another day? Funds keeps the date you picked for the rest of the day, with **Use today** to go back. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over. A category past its limit says by how much, like "$30.00 over".
 
 ### Roll leftover money forward
 When a month ends, Funds asks what to do with what is left: carry it into the new month, add it to a savings goal, or leave it where it is. Went over budget? Carry the difference forward so the new month covers it. Turn on **Carry over** in Settings and it happens on its own every month.
@@ -80,7 +81,7 @@ When a month ends, Funds asks what to do with what is left: carry it into the ne
 Your savings and Roth IRA value minus everything you owe on cards, loans and pay later plans, in one number. The chart shows how it has changed month by month and where it is headed over the next year if you keep making your payments and transfers. Tap or drag across it to see any month, and see what each kind of account adds or takes away.
 
 ### See where your money goes
-**Insights** draws a pie of the month's purchases by category, with each one's amount and share beside it. Tap a slice or its row to bring it forward. A category keeps its color from month to month, and moving to another month shows that month's pie.
+**Insights** draws a ridge for each category, with a peak on every day you spent on it and its amount and share beside it. Switch from **By day** to **Pie** to see the same shares as a pie, where a category keeps its color from month to month. Tap a ridge, a slice or a row to bring it forward. Moving to another month shows that month's spending.
 
 ### See where your spending is changing
 Compare this month with last month, category by category, like "Dining up 30% from November". Mid-month, Funds compares the same number of days, so the 7th is measured against the 7th. Bars show up to six months side by side, and Recommendations point out a category that jumps.
@@ -89,13 +90,13 @@ Compare this month with last month, category by category, like "Dining up 30% fr
 See the month you will be debt-free across all your cards and loans, using the avalanche or snowball method. Funds shows the order they get paid off and how much interest an extra monthly payment saves.
 
 ### Plan every paycheck
-With your pay schedule set, see which bills each paycheck covers and what is left from each one, so you know ahead of time when a paycheck runs short.
+With your pay schedule set, see which bills each paycheck covers and what is left from each one, so you know ahead of time when a paycheck runs short. **Settings** counts the nights until the next one, under a moon that wanes as payday gets closer.
 
 ### Goals that track themselves
 Save toward an emergency fund, a trip or anything else. Link a goal to a savings account and it follows the balance, along with the monthly amount needed to reach it by your date.
 
 ### A forecast for payday
-Once you have logged purchases for two weeks, Insights shows about how much will be left on payday, or how short you will be. It takes out every bill still due, then counts everyday spending at your pace over the last four weeks. If the money runs out early, it says around which day, and what to keep to a day to make it. A one-time buy, like a new TV, lowers what is left and stays out of the pace.
+Once you have logged purchases for two weeks, Insights shows about how much will be left on payday, or how short you will be. It takes out every bill still due, then counts everyday spending at your pace over the last four weeks. If the money runs out early, it says around which day, and what to keep to a day to make it. A small chart draws your pace beside the most you can spend. A one-time buy, like a new TV, lowers what is left and stays out of the pace.
 
 ### Advice that fits your numbers
 Personal recommendations on what to pay first, high interest, credit utilization, pay later plans, subscriptions, emergency fund coverage, your Roth IRA room, and whether your cash back covers the interest you pay.
@@ -112,7 +113,7 @@ Earn 3% back on a card? Funds adds it to your budget. Got a bonus or a surprise 
 Export due dates to your phone's calendar as repeating events with reminders, including yearly renewals.
 
 ### Your budget on your iPhone Home Screen
-A Claude widget for iPhone and iPad shows what's left until payday, how much you can spend a day and the days of the pay period, in the Funds colors. In **Settings**, tap **Copy for widget** and paste the text to Claude, and Claude updates the widget with your new number. The copy always has the real amount, even with amounts hidden.
+A Claude widget for iPhone and iPad shows what's left until payday, how much you can spend a day and the days of the pay period. In **Settings**, tap **Copy for widget** and paste the text to Claude, and Claude updates the widget with your new number. The copy always has the real amount, even with amounts hidden.
 
 ### Private by design
 Tap the big number to hide every amount when you are in public. Move your data to a new phone with a QR code: the data travels inside the code and is never uploaded.
@@ -201,20 +202,21 @@ Then open http://localhost:8000.
 
 ### Testing
 
-Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, credit card statements, everyday spending and its pie, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, and backup, transfer, hidden amounts, calendar files and offline use.
+Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, credit card statements, everyday spending with its ridges and pie, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, and backup, transfer, hidden amounts, calendar files and offline use.
 
 ### Files
 
 | File | Purpose |
 | --- | --- |
 | `index.html` | Page layout, tabs and sheets |
-| `styles.css` | Black and lime theme, responsive layout. Colors, font sizes, corner radii and shadows are named tokens at the top of the file |
+| `styles.css` | Night sky and sunrise theme, responsive layout. Colors, font sizes, corner radii and shadows are named tokens at the top of the file |
 | `app.js` | UI, localStorage, import and export |
 | `logic.js` | Month math, payday-to-payday budget months, hours worked and time cards, card statements, spending, spending trends, leftover carry over, daily allowance, and payoff math |
 | `insights.js` | The payday forecast, the next paycheck outlook and the recommendation rules |
 | `plan.js` | Debt-free plan, net worth, paychecks, goals and balance updates |
 | `calendar.js` | Builds the `.ics` calendar file for due date reminders |
-| `chart.js` | The line charts you can drag across, and the spending pie |
+| `chart.js` | The money ridge on Home and the line charts, which you can drag across, the category ridges, the forecast chart and the spending pie |
+| `sky.js` | The scenery: stars, far hills, the sunrise after the last bill and the moon |
 | `keypad.js` | The large keypad for amounts, statements and hours |
 | `swipe.js` | Swipe actions on list rows |
 | `suggest.js` | Common bill names and their types |
@@ -222,6 +224,7 @@ Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwrigh
 | `og.png` | The 1200 × 630 preview image shown when a Funds link is shared |
 | `transfer.js` | Packs data for QR codes and puts it back together |
 | `sw.js` | Offline caching |
+| `fonts/` | Ysabeau Office, the typeface, served with the app, and its license, the SIL Open Font License, in `OFL.txt` |
 | `manifest.webmanifest`, `icons/` | Home screen install |
 | `docs/` | The icon and screenshots in this README (not used by the app) |
 | `budget-widget/` | The Claude iPhone and iPad widget that shows your budget left until payday, with the amount a day and the pay period: `widget.js` and `widget.json` (not used by the app). Claude publishes the number you send it from Funds; that file and the preview pictures, which show it, are not in the repo |
@@ -232,10 +235,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=22` in `index.html`, `app.js`, `calendar.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 22 to 23:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=23` in `index.html`, `app.js`, `calendar.js`, `chart.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 23 to 24:
 
 ```bash
-sed -i 's/?v=22/?v=23/g' index.html app.js calendar.js insights.js plan.js && sed -i "s/funds-v22/funds-v23/; s/const V = '22'/const V = '23'/" sw.js
+sed -i 's/?v=23/?v=24/g' index.html app.js calendar.js chart.js insights.js plan.js && sed -i "s/funds-v23/funds-v24/; s/const V = '23'/const V = '24'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

@@ -2,12 +2,14 @@ let n = 0;
 const buy = (cat, amount, date = '2031-03-11') => ({ id: `p${(n += 1)}`, cat, amount, note: '', date, at: n });
 const seed = (purchases, more) => ({ budgets: { '2031-02': 900 }, purchases, rollovers: { '2031-02': { to: 'keep' } }, settings: { payAsked: true }, ...more });
 const insights = { hash: '#insights' };
+const asPie = '#spendAs [data-as="pie"]';
 const cat = (id, name) => ({ id, name, limit: null });
 const fills = (t) => t.page.$$eval('.pie-slice', (els) => Object.fromEntries(els.map((e) => [e.dataset.slice, getComputedStyle(e.firstChild).fill])));
 
 export default {
   async 'the pie shows each category\'s share, largest first'(t) {
     await t.open(seed([buy('gas', 20), buy('dining', 50), buy('dining', 10), buy('gas', 19.5), buy('fun', 0.5), buy('gas', 70, '2031-02-09')]), insights);
+    await t.click(asPie);
     await t.see('#pieBig', '60% went to Dining');
     await t.see('#pieSub', '$60.00 of $100.00 spent in March so far');
     await t.see('#pieList', 'Dining$60.00 60% Gas$39.50 40% Fun$0.50 <1%');
@@ -30,6 +32,7 @@ export default {
 
   async 'tapping a slice or its row picks it, and again lets go'(t) {
     await t.open(seed([buy('groceries', 75), buy('gas', 25)]), insights);
+    await t.click(asPie);
     const on = (id) => t.page.getAttribute(`.pie-row[data-slice="${id}"]`, 'aria-pressed');
     await t.click('.pie-slice[data-slice="gas"]');
     await t.see('#pieBig', '25% went to Gas');
