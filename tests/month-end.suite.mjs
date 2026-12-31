@@ -32,6 +32,21 @@ export default {
     await t.see('#monthLabel .m-long', 'March 2031');
   },
 
+  async 'Undo in the budget sheet brings its rows back, and keeps a setting picked since'(t) {
+    await t.open({ ...seed, rollovers: { '2031-02': { to: 'keep' } }, adjustments: { '2031-03': [{ id: 'x', amount: 71, note: 'Gift' }] } });
+    await t.click('#editBudget');
+    await t.click('#adjList [data-adj]');
+    await t.see('#budgetTotal', '$2,350.00');
+    await t.click('#toastAction');
+    await t.see('#adjList', /Gift/);
+    await t.see('#budgetTotal', '$2,421.00');
+    await t.click('#adjList [data-adj]');
+    await t.click('#budgetDialog [data-close]');
+    await t.click('[data-range="6M"]');
+    await t.click('#toastAction');
+    await t.saved((d) => [d.adjustments['2031-03'].length, d.settings.chartRange], [1, '6M']);
+  },
+
   async 'carries last month over from the Home card, with Undo'(t) {
     await t.open(seed);
     await t.see('#leftoverCardTitle', 'February ended with $2,000.00 left');

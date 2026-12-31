@@ -1,5 +1,6 @@
 const debt = (id, name, balance, apr, payment) => ({ id, name, type: 'loan', balance, apr, payment, dueDay: 27, start: '2031-03', recurring: true });
 const stash = { id: 's', name: 'Acorn savings', type: 'savings', balance: 3000, apy: 0, payment: 50, dueDay: 25, start: '2031-03', recurring: true };
+const payday = { kind: 'monthly', days: [14], weekend: 'before', startBudget: true, ask: false };
 const seed = (more) => ({ budgets: { '2031-03': 4000 }, settings: { payAsked: true }, ...more });
 
 export default {
@@ -36,6 +37,72 @@ export default {
     await t.click('#goalForm [type="submit"]');
     // 1200 to go over six months.
     await t.see('#goalList', /\$3,000\.00 of \$4,200\.00.*Save \$200\.00 a month.*Following Acorn savings/);
+  },
+
+  async 'a removed card leaves the plan at once, also when it is due before payday'(t) {
+    const cards = [{ ...debt('a', 'Kiln loan', 600, 0, 100), start: '2031-01' }, { ...debt('b', 'Attic loan', 900, 0, 100), start: '2031-01', dueDay: 3 }];
+    await t.open(seed({ expenses: cards }), { hash: '#insights' });
+    await t.see('#planSub', /across 2 debts/);
+    const remove = async () => {
+      await t.click('[data-tab="expenses"]');
+      await t.click('[data-id="b"] [data-action="edit"]');
+      await t.click('#removeBtn');
+      await t.see('#planSub', /^\$600\.00 across 1 debt,/);
+      await t.see('#worthSub', /\$600\.00 owed/);
+    };
+    await remove();
+    // Paid on the 14th, so the bill due on the 3rd is April's when it goes in March.
+    await t.open(seed({ expenses: cards, paySchedule: payday, rollovers: { '2031-02': { to: 'keep' } } }), { hash: '#insights' });
+    await remove();
+  },
+
+  async 'pay later plans and yearly bills due before payday count from their own month'(t) {
+    const sofa = { id: 'k', name: 'Klarna sofa', type: 'bnpl', payment: 40, dueDay: 4, start: '2031-02', paymentsLeft: 3, recurring: true };
+    const site = { id: 'y', name: 'Web address', type: 'subscription', billing: 'yearly', renewMonth: 5, payment: 60, dueDay: 4, start: '2030-05', recurring: true };
+    const data = seed({ expenses: [sofa, site], paySchedule: payday, rollovers: { '2031-02': { to: 'keep' }, '2031-04': { to: 'keep' } } });
+    await t.open(data, { hash: '#insights' });
+    // The payment on April 4 comes from March's paycheck, and is the last.
+    await t.see('#recs', /Klarna sofa ends this month/);
+    await t.see('#recs', /Web address renews next month.*on May 4/);
+    await t.see('#worthSub', /\$80\.00 owed/);
+    await t.click('[data-tab="expenses"]');
+    await t.click('[data-id="k"] .check');
+    await t.see('#worthSub', /\$40\.00 owed/);
+    await t.open(data, { now: '2031-05-20T10:00:00', hash: '#expenses' });
+    await t.click('[data-action="toggle-yearly"]');
+    await t.click('[data-id="y"] [data-action="edit"]');
+    await t.see('#expenseDetail', /^Renews in May 2032 on the 4th/);
+  },
+
+  async 'last year\'s Roth IRA tip ends with the tax deadline, also in a month that starts on payday'(t) {
+    const roth = { id: 'r', name: 'Roth IRA', type: 'roth', payment: 50, dueDay: 20, start: '2031-01', recurring: true };
+    const data = seed({ expenses: [roth], paySchedule: { ...payday, days: [10] }, rollovers: { '2031-03': { to: 'keep' } } });
+    await t.open(data, { now: '2031-04-14T10:00:00', hash: '#insights' });
+    await t.see('#recs', /There is still time for 2030/);
+    // April's budget still runs on May 3.
+    await t.open(data, { now: '2031-05-03T10:00:00', hash: '#insights' });
+    await t.see('#recs', /Max out Roth IRA/);
+    t.ok(!/still time for 2030/.test(await t.page.textContent('#recs')), 'the deadline has passed');
+  },
+
+  async 'a goal counts the next transfer, and keeps its money when its account is removed'(t) {
+    const data = seed({ expenses: [{ ...stash, start: '2031-01' }], goals: [{ id: 'g', name: 'Telescope', target: 3100, savingsId: 's', saved: null }] });
+    await t.open(data, { hash: '#expenses' });
+    // 50 now and 50 in April.
+    await t.see('#goalList', /get there in April 2031/);
+    await t.click('[data-id="s"] .check');
+    await t.see('#goalList', /\$3,050\.00 of \$3,100\.00.*get there in April 2031/);
+    await t.click('[data-id="s"] [data-action="edit"]');
+    await t.click('#removeBtn');
+    await t.see('#goalList', /\$3,050\.00 of \$3,100\.00 \$50\.00 to go\. Add a date to see how much to save each month\.$/);
+    await t.saved((d) => [d.goals[0].savingsId, d.goals[0].saved], [null, 3050]);
+    // An account that was only added this month goes for good.
+    await t.open({ ...data, expenses: [stash] }, { hash: '#expenses' });
+    await t.click('[data-id="s"] [data-action="edit"]');
+    await t.click('#removeBtn');
+    await t.see('#goalList', /\$3,000\.00 of \$3,100\.00/);
+    await t.click('#toastAction');
+    await t.see('#goalList', /Following Acorn savings/);
   },
 
   async 'a tip opens the bill it is about, and can be hidden and shown again'(t) {

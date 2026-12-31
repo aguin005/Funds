@@ -3,10 +3,13 @@
 
 import {
   HAS_BALANCE, addMonths, monthDiff, monthlyInterest, monthSummary, bnplRemaining, isActive,
-  paydays, paydayDates, payBudget, dueDate, statementFor,
-} from './logic.js?v=25';
+  paydays, paydayDates, payBudget, dueDate, statementFor, periodOf, billMonth, isPaidIn,
+} from './logic.js?v=26';
 
 export { paydays };
+
+// Whether a bill was removed before this budget month. The bill keeps its months until then.
+export const isGone = (state, e) => !!e.end && monthDiff(e.end, billMonth(state, e, periodOf(state))) > 0;
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -101,20 +104,20 @@ function simulate(debts, { strategy, extra, start, paidNow }) {
 }
 
 /**
- * expenses: all expenses; cards and loans with a balance and a payment are planned.
+ * Cards and loans with a balance and a payment are planned.
  * Returns null when there is no debt to plan.
  */
-const endedBy = (e, m) => !!e.end && monthDiff(e.end, m) > 0;
-const isPlanned = (e, start) => HAS_BALANCE.includes(e.type) && e.balance > 0 && e.payment > 0 && !endedBy(e, start);
+const isPlanned = (e) => HAS_BALANCE.includes(e.type) && e.balance > 0 && e.payment > 0;
 
-export function debtPlan(expenses, { strategy = 'avalanche', extra = 0, start, paidNow = {} }) {
-  const debts = expenses
-    .filter((e) => isPlanned(e, start))
+export function debtPlan(state, { strategy = 'avalanche', extra = 0, start, paidNow = {} }) {
+  const debts = state.expenses
+    .filter((e) => isPlanned(e) && !isGone(state, e))
     .map((e) => ({ id: e.id, name: e.name, balance: Number(e.balance), apr: Number(e.apr) || 0, min: Number(e.payment), statement: statementFor(e, start) }));
   if (!debts.length) return null;
   const plan = simulate(debts, { strategy, extra: Math.max(0, Number(extra) || 0), start, paidNow });
   const target = [...debts].sort(byStrategy(strategy))[0];
   plan.target = target;
+  plan.count = debts.length;
   plan.total = round2(debts.reduce((t, d) => t + d.balance, 0));
   plan.monthly = round2(debts.reduce((t, d) => t + d.min, 0) + Math.max(0, Number(extra) || 0));
   if (extra > 0) {
@@ -183,16 +186,18 @@ export function goalProgress(goal, state, now) {
     out.monthsLeft = Math.max(1, months);
     out.perMonth = round2(remaining / out.monthsLeft);
   }
-  // When it follows an account with a monthly transfer, estimate the month the goal is reached,
-  // counting this month's transfer as the first.
-  if (acct && acct.payment > 0 && !out.done) {
+  // When it follows an account with a monthly transfer, estimate the month the goal is reached.
+  // The first transfer to count is this month's, or the next one once this month's is done.
+  if (acct && acct.payment > 0 && acct.recurring && !out.done) {
+    const cur = periodOf(state);
+    let m = addMonths(billMonth(state, acct, cur), isPaidIn(state, acct, cur) ? 1 : 0);
     let bal = current;
-    let k = 0;
-    while (bal < target && k < 600) {
-      bal += acct.payment + monthlyInterest(bal, acct.apy);
-      k += 1;
+    out.eta = null;
+    for (let k = 0; k < 600 && !out.eta; k += 1) {
+      bal += (isActive(acct, m) ? acct.payment : 0) + monthlyInterest(bal, acct.apy);
+      if (bal >= target) out.eta = m;
+      m = addMonths(m, 1);
     }
-    out.eta = k < 600 ? addMonths(now, k - 1) : null;
   }
   return out;
 }
@@ -201,21 +206,22 @@ export function goalProgress(goal, state, now) {
 
 const owned = (e) => Math.max(0, Number(e.balance) || 0);
 
-// Pay later money still owed in month m. `done` means this month's payment is already made.
+// Pay later money still owed in month m, with `done` payments made from that month on.
 function bnplOwed(e, m, done) {
   if (!(e.payment > 0)) return 0;
-  return round2(e.payment * Math.max(0, bnplRemaining(e, m) - (done ? 1 : 0)));
+  return round2(e.payment * Math.max(0, bnplRemaining(e, m) - done));
 }
 
 // What you own (savings and Roth IRA balances) minus what you owe (cards, loans, pay later plans).
 export function netWorth(state, m) {
-  const paid = (state.paid && state.paid[m]) || {};
+  const paid = state.paid || {};
   const parts = { savings: 0, roth: 0, cards: 0, loans: 0, bnpl: 0 };
   let tracked = false;
   for (const e of state.expenses) {
-    if (endedBy(e, m)) continue;
+    if (isGone(state, e)) continue;
     if (e.type === 'bnpl') {
-      parts.bnpl += bnplOwed(e, m, !!paid[e.id] && isActive(e, m));
+      // A payment due before payday counts in the month after, and may be marked paid ahead of it.
+      parts.bnpl += bnplOwed(e, m, Object.keys(paid).filter((k) => monthDiff(m, k) >= 0 && paid[k][e.id] && isActive(e, k)).length);
       tracked = true;
       continue;
     }
@@ -254,19 +260,19 @@ export function netWorthSeries(state, now, { ahead = 12, back = 12 } = {}) {
   }
 
   const paidNow = (state.paid && state.paid[now]) || {};
-  const plan = debtPlan(state.expenses, {
+  const plan = debtPlan(state, {
     strategy: state.settings?.strategy,
     extra: state.settings?.planExtra || 0,
     start: now,
     paidNow,
   });
-  const live = state.expenses.filter((e) => !endedBy(e, now));
+  const live = state.expenses.filter((e) => !isGone(state, e));
   const accounts = live
     .filter((e) => (e.type === 'savings' || e.type === 'roth') && (owned(e) > 0 || e.payment > 0))
     .map((e) => ({ e, bal: owned(e) }));
   // Cards and loans left out of the payoff plan (no payment) keep growing with interest.
   const stuck = live
-    .filter((e) => HAS_BALANCE.includes(e.type) && owned(e) > 0 && !isPlanned(e, now))
+    .filter((e) => HAS_BALANCE.includes(e.type) && owned(e) > 0 && !isPlanned(e))
     .map((e) => ({ e, bal: owned(e) }));
   const timeline = plan ? plan.timeline : null;
   const future = [];
@@ -280,7 +286,7 @@ export function netWorthSeries(state, now, { ahead = 12, back = 12 } = {}) {
     for (const d of stuck) d.bal = round2(d.bal * (1 + (Number(d.e.apr) || 0) / 1200));
     if (k === 0) continue;
     const planned = timeline ? (timeline[k + 1] || timeline[timeline.length - 1]).value : 0;
-    const bnpl = live.filter((e) => e.type === 'bnpl').reduce((t, e) => t + bnplOwed(e, m, isActive(e, m)), 0);
+    const bnpl = live.filter((e) => e.type === 'bnpl').reduce((t, e) => t + bnplOwed(e, m, isActive(e, m) ? 1 : 0), 0);
     const assets = round2(accounts.reduce((t, a) => t + a.bal, 0));
     const debts = round2(planned + stuck.reduce((t, d) => t + d.bal, 0) + bnpl);
     future.push({ month: m, value: round2(assets - debts), assets, debts, kind: 'ahead' });

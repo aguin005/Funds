@@ -501,9 +501,10 @@ export function nextRenewal(e, m) {
 
 // Yearly subscriptions that exist in month m but renew in another month.
 function upcomingYearly(state, m) {
+  const wait = (e) => { const bm = billMonth(state, e, m); return monthDiff(bm, nextRenewal(e, bm)); };
   return state.expenses
     .filter((e) => isYearly(e) && monthDiff(e.start, m) >= 0 && !(e.end && monthDiff(e.end, m) > 0) && !isScheduled(e, billMonth(state, e, m)))
-    .sort((a, b) => monthDiff(m, nextRenewal(a, m)) - monthDiff(m, nextRenewal(b, m)));
+    .sort((a, b) => wait(a) - wait(b));
 }
 
 // Whether the expense counts toward month m's totals.

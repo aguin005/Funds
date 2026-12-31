@@ -19,6 +19,56 @@ const top = (t, sel) => t.page.$eval(sel, (e) => Math.round(e.getBoundingClientR
 const bring = async (t, sel) => { await t.page.$eval(sel, (e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await t.page.waitForTimeout(100); };
 
 export default {
+  async 'choices in Settings do not move the rows below them'(t) {
+    for (const width of [320, 430]) {
+      await t.page.setViewportSize({ width, height: 844 });
+      await t.open(seed(), { hash: '#settings' });
+      const rows = () => t.page.evaluate(() => ['rolloverSwitch', 'paySetting', 'eraseBtn'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().top + scrollY)).join());
+      const rest = await rows();
+      await t.page.check('[name="strategy"][value="snowball"]', { force: true });
+      await t.see('#strategyHelp', /^Snowball/);
+      t.ok(await rows() === rest, `at ${width}, the strategy moved ${rest} to ${await rows()}`);
+      await t.click('#rolloverSwitch');
+      await t.see('#rolloverHelp', /^From March 2031 on/);
+      t.ok(await rows() === rest, `at ${width}, carry over moved ${rest} to ${await rows()}`);
+    }
+  },
+
+  async 'the second tap of a double tap presses nothing else'(t) {
+    // Without the glide, the next bill is under the finger right away.
+    await t.page.emulateMedia({ reducedMotion: 'reduce' });
+    const twice = (sel) => t.page.evaluate((s) => {
+      const box = document.querySelector(s).getBoundingClientRect();
+      const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, bubbles: true, cancelable: true };
+      for (let i = 0; i < 2; i += 1) {
+        const el = document.elementFromPoint(at.clientX, at.clientY);
+        el.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerType: 'touch' }));
+        el.dispatchEvent(new MouseEvent('click', { ...at, detail: 1 }));
+      }
+    }, sel);
+    const open = () => t.page.evaluate(() => [...document.querySelectorAll('dialog[open]')].map((d) => d.id).join());
+    const bills = [bill('a', 'Water', 'bill', 40, 20), bill('b', 'Power', 'bill', 60, 20)];
+    await t.open(seed({ expenses: bills }), { hash: '#expenses' });
+    // Paid bills move down, which puts the next one under the finger.
+    const [first] = await t.page.$$eval('#list .item', (rows) => rows.map((r) => r.dataset.id));
+    await twice(`[data-id="${first}"] .check`);
+    await t.saved((d) => Object.keys(d.paid['2031-03']).length, 1);
+    await t.click('[data-tab="home"]');
+    await twice('#addFab');
+    t.ok(await open() === 'padDialog', `only the keypad should open, got ${await open()}`);
+    // Two taps on one key are two digits.
+    await twice('#keypad [data-key="5"]');
+    await t.see('#padAmount', '$0.55');
+  },
+
+  async 'the land fills the screen after its height changes'(t) {
+    await t.open(seed());
+    await t.page.setViewportSize({ width: 390, height: 640 });
+    await t.page.waitForTimeout(150);
+    const [box, drawn] = await t.page.$eval('#chart svg', (s) => [s.getBoundingClientRect().height, s.viewBox.baseVal.height]);
+    t.ok(Math.abs(box - drawn) < 1, `the land is ${box} high but was drawn for ${drawn}`);
+  },
+
   async 'the plan and net worth charts stay in place while they are read'(t) {
     for (const width of [320, 390]) {
       await t.page.setViewportSize({ width, height: 844 });

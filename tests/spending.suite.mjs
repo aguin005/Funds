@@ -19,6 +19,24 @@ export default {
     await t.see('#buyList', /Mar 18 Noodle cart.*Dining/);
   },
 
+  async 'on a computer, typing goes on after picking a category'(t) {
+    await t.open(seed);
+    await t.click('#addFab');
+    await t.page.keyboard.type('12');
+    await t.click('#padCats [data-cat="gas"]');
+    await t.page.keyboard.type('50');
+    await t.see('#padSave', 'Log $12.50 for Gas');
+    await t.page.keyboard.press('Enter');
+    await t.see('#toastText', 'Logged $12.50 for Gas');
+    // Enter on a link at the bottom presses that link.
+    await t.click('#addFab');
+    await t.page.keyboard.type('700');
+    await t.page.focus('#padToBill');
+    await t.page.keyboard.press('Enter');
+    await t.shown('#expenseDialog');
+    await t.saved((d) => d.purchases.length, 1);
+  },
+
   async 'keeps the picked date for the next purchase, with a way back to today'(t) {
     await t.open(seed);
     await t.click('#addFab');
@@ -65,5 +83,13 @@ export default {
     await t.click('#catDelete');
     await t.saved((d) => d.purchases[0].cat, 'other');
     await t.see('[data-cat="other"] .cat-amt', '$18.40');
+    // Without Other, the first category takes the purchases, and the message names it.
+    await t.click('[data-cat="other"]');
+    await t.click('#catDelete');
+    await t.see('#toastText', 'Removed Other. Its purchases moved to Groceries');
+    await t.click('#catList li:last-child .cat-row');
+    await t.click('#catDelete');
+    await t.see('#toastText', 'Removed Plants. Its purchases moved to Groceries');
+    await t.see('[data-cat="groceries"] .cat-amt', '$18.40');
   },
 };
