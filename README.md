@@ -37,6 +37,9 @@ No account, no ads and no bank login. Everything you enter stays on your phone.
 ### See what's left at a glance
 One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day until payday, like "$34 a day for 29 days". The ridge below them is your money through the pay month: it drops on each due date and purchase, with a light for every bill, and you can drag across it to see where you will be on any day. The sky behind it is one long night, and the sun comes up as payday gets closer. Under the ridge are your budget, what you have spent and what is still due, and **Up next** lists the next three bills with their dates, saying "Due tomorrow" or "Due in 3 days" when one is less than a week away. Switch to 3M, 6M or 1Y to look ahead.
 
+### Walk into next month
+Pull the big number sideways and the land comes along: past your last bills, up over payday while the sky gets light, and down into the next month. The number, the days left and the sky follow your finger, and it springs back if you turn around. The arrows at the top walk there too. Dragging on the graph still reads a day.
+
 ### A budget that runs from payday to payday
 Tell Funds when you get paid: weekly, every 2 weeks, twice a month or monthly. If you are paid monthly or twice a month, each budget month starts on payday instead of the 1st. Paid on the 5th? December's budget runs from Dec 5 up to your January payday, and a bill due on the 3rd comes out of the paycheck before it, since that is the money that pays it.
 
@@ -202,7 +205,7 @@ Then open http://localhost:8000.
 
 ### Testing
 
-Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, credit card statements, everyday spending with its ridges and pie, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, and backup, transfer, hidden amounts, calendar files and offline use.
+Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, credit card statements, everyday spending with its ridges and pie, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, what a finger can pull, hold and run down, and backup, transfer, hidden amounts, calendar files and offline use.
 
 ### Files
 
@@ -235,10 +238,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=27` in `index.html`, `app.js`, `calendar.js`, `chart.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 27 to 28:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=28` in `index.html`, `app.js`, `calendar.js`, `chart.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 28 to 29:
 
 ```bash
-sed -i 's/?v=27/?v=28/g' index.html app.js calendar.js chart.js insights.js plan.js && sed -i "s/funds-v27/funds-v28/; s/const V = '27'/const V = '28'/" sw.js
+sed -i 's/?v=28/?v=29/g' index.html app.js calendar.js chart.js insights.js plan.js && sed -i "s/funds-v28/funds-v29/; s/const V = '28'/const V = '29'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

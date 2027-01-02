@@ -363,6 +363,19 @@ main {
 
 .ridge ~ .ranges { position: relative; margin-top: -36px; }
 
+/* Walking from month to month: several ridges side by side stand in for the one below, which waits
+   unseen. The hour follows the walk, without a pace of its own. */
+.ridge { position: relative; }
+.ridge-walk { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ridge-walk svg { position: absolute; top: 0; max-width: none; stroke: none; will-change: transform; }
+.walk-glow { opacity: calc(0.18 + var(--p) * 0.7); }
+.walk-glow .rim-glow { stroke: url(#wglow); opacity: 1; }
+.walk-land .rim { stroke: url(#wrim); }
+.rim-end.is-short { stop-color: var(--red); }
+.is-walked :is(.ridge-front, .ridge-here) { visibility: hidden; }
+.is-walking :is(.sky, .ridge) { transition: none; }
+.is-walking :is(.hero-head, .top, .hero-head .big) { cursor: grabbing; }
+
 /* Spending by category: one ridge each, with a peak on every day it was spent on. */
 .headline { font-size: clamp(33px, 10vw, 42px); font-weight: 300; line-height: 1.06; text-wrap: balance; }
 .spend-head { min-height: 160px; padding-top: 12px; align-content: start; }
