@@ -63,6 +63,9 @@ Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills,
 ### Swipe to pay
 Swipe a bill right to mark it paid. Card and loan balances drop by your payment, with a month of interest counted, or by exactly what you chose to pay when the card has a statement. Savings balances grow with each transfer and their APY. Swipe left to edit or remove. Marking paid and removing each come with a one-tap Undo.
 
+### Run down the lights
+On bill day, rest your finger on a light for a moment and run it along the path: every light you pass goes out, and the total drops as you go. Run back and they light up again. Let go, and all of those bills are paid at once, with one Undo.
+
 ### See if card interest rolls over
 Tap a credit card and add its **statement**: type the statement balance and how much you are paying. Funds tells you right away whether anything rolls over and about how much interest it adds next month, from the card's APR.
 

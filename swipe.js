@@ -142,3 +142,149 @@ export function enableSwipe(list, { onRight, onEdit, onRemove }) {
     if (open && !open.contains(ev.target)) close(open);
   });
 }
+
+const REST = 130; // ms a finger rests on a light before it takes hold. Less, and it scrolls the page
+const NEAR = 18; // px around the light it started on, where nothing is taken yet, or any more
+
+/**
+ * Lets a finger run along the lights of a list. It rests on one for a moment, and then takes every
+ * light it passes, down or up. Running back gives them back. Until it has rested, the page scrolls
+ * and the row swipes as usual. A mouse has a wheel for scrolling, so it takes hold as it moves.
+ *
+ * `lights()` gives the rows with a light to take, top to bottom. `show(rows)` is told which ones are
+ * taken at the moment, and gets null when the run ends without any. `take(rows)` gets the ones the
+ * finger let go with. Returns a function that calls a run off.
+ */
+export function enableRun(list, { lights, show, take }) {
+  let wait = null; // a finger resting on a light: { li, x, y, timer }
+  let run = null;
+  let frame = 0;
+  let mutedUntil = 0;
+  const middle = (li) => { const b = li.querySelector('.check').getBoundingClientRect(); return b.top + b.height / 2; };
+
+  function hold({ li, y }) {
+    stopWaiting();
+    const rows = lights();
+    const start = rows.indexOf(li);
+    if (start < 0) return;
+    const home = list.getBoundingClientRect().top;
+    const mids = rows.map((row) => middle(row) - home);
+    const trail = document.createElement('li');
+    trail.className = 'run';
+    trail.setAttribute('aria-hidden', 'true');
+    trail.innerHTML = '<i></i><b></b>';
+    list.append(trail);
+    run = { rows, mids, start, trail, y, grab: y - home - mids[start], taken: [], moved: false };
+    document.documentElement.classList.add('is-running');
+    frame = requestAnimationFrame(follow);
+  }
+
+  // The rows from the one it started on to where the finger is now.
+  function passed(at) {
+    const { rows, mids, start } = run;
+    if (Math.abs(at - mids[start]) <= NEAR || (at < mids[start] && !start)) return [];
+    return rows.filter((_, i) => (at > mids[start] ? i >= start && (i === start || mids[i] <= at + 8) : i <= start && (i === start || mids[i] >= at - 8)));
+  }
+
+  function follow() {
+    if (!run) return;
+    // Near the edge of the screen the list comes along.
+    const bar = document.querySelector('#tabbar').getBoundingClientRect();
+    const [high, low] = bar.top > innerHeight / 2 ? [90, bar.top - 50] : [Math.max(90, bar.bottom + 40), innerHeight - 60];
+    const push = run.y > low ? run.y - low : run.y < high ? run.y - high : 0;
+    if (push && run.moved) scrollBy({ top: Math.max(-8, Math.min(8, push * 0.1)), behavior: 'instant' });
+    const at = run.y - run.grab - list.getBoundingClientRect().top;
+    const { mids, start, trail, taken } = run;
+    const from = mids[start];
+    const head = Math.max(mids[0] - 34, Math.min(Math.max(mids.at(-1), from + 34), at));
+    trail.lastElementChild.style.transform = `translateY(${head}px)`;
+    trail.firstElementChild.style.transform = `translateY(${from}px) scaleY(${(head - from) / 100})`;
+    const now = passed(at);
+    if (Math.abs(at - from) > NEAR) run.moved = true;
+    if (run.moved && (!run.said || now.length !== taken.length || now[0] !== taken[0])) {
+      run.said = true;
+      run.taken = now;
+      for (const row of run.rows) row.classList.toggle('is-out', now.includes(row));
+      show(now);
+    }
+    frame = requestAnimationFrame(follow);
+  }
+
+  function letGo(keep) {
+    stopWaiting();
+    if (!run) return;
+    cancelAnimationFrame(frame);
+    const { rows, taken, trail, moved } = run;
+    run = null;
+    document.documentElement.classList.remove('is-running');
+    trail.remove();
+    // A finger that only rested is a tap like any other.
+    if (!moved) return;
+    mutedUntil = performance.now() + 400;
+    if (keep && taken.length) {
+      take(taken);
+      return;
+    }
+    for (const row of rows) row.classList.remove('is-out');
+    show(null);
+  }
+
+  const lightAt = (ev) => ev.target.closest?.('.check[aria-pressed="false"]')?.closest('.item[data-swipe="bill"]');
+  const stopWaiting = () => { clearTimeout(wait?.timer); wait = null; };
+
+  list.addEventListener('touchstart', (ev) => {
+    const li = ev.touches.length === 1 && lightAt(ev);
+    if (!li) {
+      letGo(false);
+      return;
+    }
+    const { clientX: x, clientY: y } = ev.touches[0];
+    wait = { li, x, y };
+    wait.timer = setTimeout(hold, REST, wait);
+  }, { passive: true });
+  list.addEventListener('touchmove', (ev) => {
+    const { clientX: x, clientY: y } = ev.touches[0];
+    if (run) {
+      if (ev.cancelable) ev.preventDefault();
+      run.y = y;
+    } else if (wait && Math.hypot(x - wait.x, y - wait.y) > 8) {
+      stopWaiting();
+    }
+  }, { passive: false });
+  list.addEventListener('touchend', (ev) => {
+    if (run?.moved && ev.cancelable) ev.preventDefault();
+    letGo(true);
+  });
+  list.addEventListener('touchcancel', () => letGo(false));
+
+  list.addEventListener('pointerdown', (ev) => {
+    const li = ev.pointerType === 'mouse' && !ev.button && lightAt(ev);
+    if (li) wait = { li, x: ev.clientX, y: ev.clientY };
+  });
+  window.addEventListener('pointermove', (ev) => {
+    if (ev.pointerType !== 'mouse') return;
+    if (run && !ev.buttons) {
+      letGo(false);
+    } else if (run) {
+      run.y = ev.clientY;
+    } else if (wait) {
+      const [dx, dy] = [Math.abs(ev.clientX - wait.x), Math.abs(ev.clientY - wait.y)];
+      if (Math.max(dx, dy) < 5) return;
+      if (dy > dx) hold(wait);
+      else stopWaiting();
+    }
+  });
+  window.addEventListener('pointerup', (ev) => { if (ev.pointerType === 'mouse') letGo(true); });
+  window.addEventListener('resize', () => letGo(false));
+
+  // While it runs, the row stays where it is, and letting go presses nothing.
+  const around = list.parentElement;
+  around.addEventListener('pointermove', (ev) => { if (run && ev.pointerType !== 'mouse') ev.stopPropagation(); }, true);
+  around.addEventListener('click', (ev) => {
+    if (performance.now() > mutedUntil) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+  }, true);
+  around.addEventListener('contextmenu', (ev) => { if (run || wait) ev.preventDefault(); });
+  return () => letGo(false);
+}

@@ -17,7 +17,7 @@ import { suggestNames, guessType } from './suggest.js?v=28';
 import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=28';
 import { encodeQR, byteCapacity } from './qr.js?v=28';
 import { createKeypad } from './keypad.js?v=28';
-import { enableSwipe } from './swipe.js?v=28';
+import { enableSwipe, enableRun } from './swipe.js?v=28';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -1354,7 +1354,20 @@ function fitSort() {
 }
 document.fonts?.ready.then(() => { fitted = null; fitSort(); });
 
+let takes = new Map(); // what each unpaid bill in the list takes, by lightOf
+const lightOf = (id, month) => `${id}|${month || ''}`;
+
+// What the bills still take, and how many there are.
+function showOwed(due, n) {
+  rollTo($('#owedBig'), due, (left) => setBig($('#owedBig'), fmt(left)));
+  const until = startsOnPayday(state) ? 'payday' : monthName(addMonths(view, 1));
+  $('#owedSub').textContent = n
+    ? `still due, ${n} bill${n === 1 ? '' : 's'} ${view !== nowMonth() ? `in ${monthName(view)}` : startsOnPayday(state) ? 'before payday' : 'this month'}`
+    : `due. Clear sky until ${until}.`;
+}
+
 function renderList(s) {
+  callOffRun();
   const { sort, paidLast } = state.settings;
   const ordered = sortExpenses(s.items, sort, s.paidMap, paidLast, budgetStartDay(state));
   // Plans not counted this month always sit at the end of the list.
@@ -1447,14 +1460,10 @@ function renderList(s) {
   }
   glideRows($('#list'), () => { $('#list').innerHTML = [...counted, ...notCounted, ...yearly].join(''); });
 
-  // What the bills still take.
+  const unpaid = own.filter((x) => !x.isPaid);
+  takes = new Map([...unpaid, ...crossing].map(({ e, month }) => [lightOf(e.id, month), e.payment]));
   $('#owed').hidden = !s.items.length;
-  rollTo($('#owedBig'), s.due, (left) => setBig($('#owedBig'), fmt(left)));
-  const n = own.filter((x) => !x.isPaid).length;
-  const until = startsOnPayday(state) ? 'payday' : monthName(addMonths(view, 1));
-  $('#owedSub').textContent = n
-    ? `still due, ${n} bill${n === 1 ? '' : 's'} ${view !== now ? `in ${monthName(view)}` : startsOnPayday(state) ? 'before payday' : 'this month'}`
-    : `due. Clear sky until ${until}.`;
+  showOwed(s.due, unpaid.length);
 }
 
 // The path from tonight, past each bill, down to where the sun comes up.
@@ -1625,6 +1634,30 @@ enableSwipe($('#list'), {
   onRight: (id, month) => { markSwiped(); togglePaid(id, month); },
   onEdit: (id) => { markSwiped(); openExpense(id); },
   onRemove: (id, month) => { markSwiped(); removeExpense(id, month); },
+});
+
+// Running down the lights: the total and the message say what letting go would do.
+function showRun(rows) {
+  const left = new Map(takes);
+  let sum = 0;
+  for (const li of rows || []) {
+    const light = lightOf(li.dataset.id, li.dataset.month);
+    sum = round2(sum + left.get(light));
+    left.delete(light);
+  }
+  // Bills from another month's budget are not in this month's total.
+  const own = [...left].filter(([light]) => light.endsWith('|'));
+  showOwed(round2(own.reduce((t, [, amount]) => t + amount, 0)), own.length);
+  toast(rows?.length ? `${rows.length} bill${rows.length === 1 ? '' : 's'}, ${fmt(sum)}` : 'Let go to keep them');
+  // It stays for as long as the finger does.
+  clearTimeout(toastTimer);
+  if (!rows) $('#toast').classList.remove('show');
+}
+
+const callOffRun = enableRun($('#list'), {
+  lights: () => [...$('#list').querySelectorAll('.item[data-swipe="bill"]')].filter((li) => takes.has(lightOf(li.dataset.id, li.dataset.month))),
+  show: showRun,
+  take: (rows) => payBills(rows.map(({ dataset: { id, month } }) => ({ id, month: month || view }))),
 });
 
 /* ---------- breakdown ---------- */
