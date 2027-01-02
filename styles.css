@@ -363,6 +363,19 @@ main {
 
 .ridge ~ .ranges { position: relative; margin-top: -36px; }
 
+/* Walking from month to month: several ridges side by side stand in for the one below, which waits
+   unseen. The hour follows the walk, without a pace of its own. */
+.ridge { position: relative; }
+.ridge-walk { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ridge-walk svg { position: absolute; top: 0; max-width: none; stroke: none; will-change: transform; }
+.walk-glow { opacity: calc(0.18 + var(--p) * 0.7); }
+.walk-glow .rim-glow { stroke: url(#wglow); opacity: 1; }
+.walk-land .rim { stroke: url(#wrim); }
+.rim-end.is-short { stop-color: var(--red); }
+.is-walked :is(.ridge-front, .ridge-here) { visibility: hidden; }
+.is-walking :is(.sky, .ridge) { transition: none; }
+.is-walking :is(.hero-head, .top, .hero-head .big) { cursor: grabbing; }
+
 /* Spending by category: one ridge each, with a peak on every day it was spent on. */
 .headline { font-size: clamp(33px, 10vw, 42px); font-weight: 300; line-height: 1.06; text-wrap: balance; }
 .spend-head { min-height: 160px; padding-top: 12px; align-content: start; }
@@ -616,6 +629,20 @@ main {
 .horizon-land { fill: var(--bg); }
 .horizon-name { position: relative; display: block; padding-top: 4px; color: var(--gold); }
 .list .list-head { margin: 26px 0 4px; font-size: 21px; }
+
+/* A finger that runs down the lights: the path behind it goes dark, and a glow runs along. */
+#list { position: relative; isolation: isolate; }
+.check { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.list .run { position: absolute; z-index: -1; left: 80px; top: 0; width: 0; height: 0; margin: 0; pointer-events: none; }
+.run :is(i, b) { will-change: transform; }
+.run i { position: absolute; left: -1px; top: 0; width: 2px; height: 100px; background: #41606e; transform-origin: 50% 0; }
+.list:not(.is-path) .run i { visibility: hidden; }
+.run b { position: absolute; left: -40px; top: -40px; width: 80px; height: 80px; border-radius: 50%; background: radial-gradient(circle, #fff8e6 7%, rgb(255 227 173 / 0.85) 15%, rgb(255 194 126 / 0.32) 40%, rgb(255 178 107 / 0) 70%); animation: glow 0.25s var(--out); }
+@keyframes glow { from { scale: 0.2; opacity: 0; } }
+.item.is-out .check span { border-color: #5d7682; background: #0b1a23; box-shadow: none; color: var(--muted); animation: flare 0.6s ease-out; }
+#list .item :is(.when, .item-name, .item-meta, .item-meta *, .amt-pill) { transition: color 0.25s; }
+.item.is-out :is(.when, .item-name, .item-meta, .item-meta *, .amt-pill) { color: var(--muted); }
+@media (pointer: fine) { .is-running * { cursor: grabbing; } }
 .is-flaring .check span { animation: flare 0.9s ease-out; }
 @keyframes flare { 25% { transform: scale(1.5); border-color: #fff; background: #ffd9a6; box-shadow: 0 0 34px 8px rgb(255 214 150 / 0.8); } }
 
@@ -1251,6 +1278,56 @@ dialog.is-leaving { display: block; position: fixed; inset-block: 0; z-index: 25
 .keypad button:active { background: rgb(255 207 155 / 0.2); transition: none; }
 .keypad button svg { width: 26px; height: 26px; }
 .pad-links { display: flex; justify-content: center; gap: 18px; }
+
+/* A new purchase: the categories under the keys, each with what it has left. */
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tile {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 7px 12px 12px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--glass-faint);
+  color: var(--text);
+  text-align: left;
+  transition: background 0.3s, scale 0.3s var(--out);
+}
+.tile > :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.66; transition: opacity 0.3s; }
+.tile b { font-weight: 500; line-height: 1.25; padding-bottom: 4px; margin-bottom: -4px; }
+.tile small { color: var(--text-2); font-size: var(--fs-2xs); line-height: 1.3; font-variant-numeric: tabular-nums; }
+.has-amount .tile { background: var(--glass-fill-2); }
+.has-amount .tile > :is(b, small) { opacity: 1; }
+.tile.is-over small { color: var(--red); }
+.tile:active { scale: 0.95; background: rgb(255 207 155 / 0.26); transition-duration: 0s; }
+/* What is spent of the limit and, paler, what this purchase adds to it. */
+.tile i { position: absolute; left: 12px; right: 12px; bottom: 7px; height: 2px; border-radius: 2px; overflow: hidden; background: rgb(159 190 205 / 0.2); }
+.tile i::before, .tile i::after { content: ""; position: absolute; inset: 0; transform-origin: 0 50%; transition: transform 0.3s var(--out); }
+.tile i::before { background: #ffe9cf; opacity: 0.6; transform: scaleX(var(--would)); }
+.tile i::after { background: var(--gold); transform: scaleX(var(--spent)); }
+.tile.is-over i::before { background: var(--red); opacity: 1; }
+.tile-lit { position: absolute; inset: 0; background: var(--dawn); opacity: 0; pointer-events: none; }
+/* More of them than fit run off to the side, so the keys stay where they are. */
+.tiles.is-many, .tiles.is-nine { grid-template: repeat(var(--rows, 2), auto) / none; grid-auto-flow: column; grid-auto-columns: calc((100% - 16px) / 2.7); margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); overflow-x: auto; overscroll-behavior-x: contain; scroll-padding: 0 var(--gutter); scrollbar-width: none; }
+@media (min-height: 800px) {
+  .tiles.is-nine { grid-template: none / repeat(3, minmax(0, 1fr)); grid-auto-flow: row; margin: 0; padding: 0; }
+  .tiles.is-many { --rows: 3; }
+}
+@media (pointer: fine) { .tiles { scrollbar-width: thin; scrollbar-color: rgb(159 190 205 / 0.35) transparent; } }
+.pad-logged { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 1.4em; color: var(--text-2); animation: show 0.3s ease-out 0.2s backwards; }
+.pad-logged span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pad-logged .text-btn { flex: none; min-height: 44px; margin: -12px 0; padding: 0 4px; }
+/* What is missing is said in place of the hint, so nothing moves under the finger. */
+.is-new .pad-sheet > :is(.sheet-head, .pad-amount, .pad-hint, .pad-logged) { order: -2; }
+.is-new #padError { order: -1; min-height: 1.4em; margin: 0; }
+.is-new #padError:empty, .is-new .pad-sheet:has(#padError:not(:empty)) :is(.pad-hint, .pad-logged) { display: none; }
+/* The amount on its way: across at one pace, down at another, so that it falls in a curve. */
+.flying { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; }
+.flying .pad-amount { margin: 0; transform-origin: 0 0; white-space: nowrap; }
 .text-btn.danger { color: var(--red); }
 
 /* ---------- name suggestions ---------- */
@@ -1519,10 +1596,22 @@ textarea:focus { box-shadow: inset 0 0 0 2px var(--gold); }
   .pad-meta input[id] { height: 44px; padding-top: 0; padding-bottom: 0; }
   .pad-sheet .sheet-head { margin: -4px 0; }
   .pad-sheet .cat-chips button { min-height: 40px; }
+  .tiles { gap: 6px; }
+  .tile { min-height: 48px; padding: 3px 12px 9px; }
+  .tile i { bottom: 5px; }
   .stmt-pad { gap: 6px; }
   .stmt-amounts button { gap: 0; padding: 6px 12px; }
   .stmt-result { min-height: 60px; }
   .pad-sheet .btn.block { min-height: 46px; padding-top: 8px; padding-bottom: 8px; }
+}
+
+@media (max-height: 600px) {
+  .is-new .keypad button { height: 40px; }
+  .tile { min-height: 44px; }
+}
+@media (max-width: 359px) {
+  .tile { padding-left: 9px; padding-right: 9px; }
+  .tile i { left: 9px; right: 9px; }
 }
 
 /* Wide screens: the tab bar sits under the header as a row of pills.

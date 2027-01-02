@@ -56,8 +56,7 @@ export default {
     await t.shown('#pieSection', false);
     await t.click('#addFab');
     await t.keys('8 00');
-    await t.click('#padCats [data-cat="fun"]');
-    await t.click('#padSave');
+    await t.click('#padTiles [data-cat="fun"]');
     await t.see('#pieBig', 'All of it went to Fun');
     await t.see('#pieList', 'Fun$8.00 100%');
     await t.click('#toastAction');

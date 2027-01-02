@@ -104,6 +104,15 @@ export default {
     await f.up();
     await t.page.waitForFunction(() => scrollY > 40);
     t.ok(!(await t.page.evaluate(() => labels.length)), 'scrolling should not change the number');
+    // The same on a busy phone, where the scrolling itself starts late.
+    await t.page.evaluate(() => {
+      const chart = document.querySelector('#chart');
+      const send = (type, y) => chart.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 7, pointerType: 'touch', clientX: 200, clientY: y }));
+      send('pointerdown', 300);
+      send('pointermove', 280);
+    });
+    await t.page.waitForTimeout(400);
+    t.ok(!(await t.page.evaluate(() => labels.length)), 'a finger on its way up should not read, however late the page scrolls');
   },
 
   async 'the sky and the hills end behind the land'(t) {

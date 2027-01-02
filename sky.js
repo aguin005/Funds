@@ -3,6 +3,10 @@
 
 export const W = 390; // the hills are drawn for a phone this wide, then stretched
 
+/** `t` of the way from a to b, and a pace that starts and ends gently, for t from 0 to 1. */
+export const between = (a, b, t) => a + (b - a) * t;
+export const smooth = (t) => t * t * (3 - 2 * t);
+
 /** A smooth path through [[x, y], ...] that never swings past a point, so a ridge never lies. */
 export function curve(p) {
   const n = p.length;
@@ -24,10 +28,11 @@ export function curve(p) {
 }
 
 /**
- * The ground under a ridge line, down to `bottom`. Only the nearest land may reach the edge of a
- * drawing: anything behind it that ends there too shows as a thin bright line on some screens.
+ * The ground under a ridge line that runs from `left` to `right`, down to `bottom`. Only the
+ * nearest land may reach the edge of a drawing: anything behind it that ends there too shows as a
+ * thin bright line on some screens.
  */
-export const ground = (line, right, bottom) => `${line}L${right} ${bottom}L-20 ${bottom}Z`;
+export const ground = (line, right, bottom, left = -20) => `${line}L${right} ${bottom}L${left} ${bottom}Z`;
 
 // Hills behind the money ridge, farthest first. They are only there for depth.
 const FAR = [

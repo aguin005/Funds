@@ -1,7 +1,7 @@
 // Charts drawn as inline SVG: the money ridge on Home, a minimal line chart (both with a line you
 // can drag, or move with arrow keys, to read any point), the category ridges, the payday forecast
 // and a pie.
-import { W, curve, ground, farHills } from './sky.js?v=27';
+import { W, curve, ground, farHills, between, smooth } from './sky.js?v=28';
 
 const NS = 'http://www.w3.org/2000/svg';
 const PAD_TOP = 30;
@@ -186,7 +186,10 @@ function scrub(container, { n, marker, indexAt, show, hide }) {
     if (ev.pointerType === 'mouse') { at(ev); return; }
     if (!finger || !ev.isPrimary) return;
     const across = Math.abs(ev.clientX - finger.x);
-    if (finger.reads || (across > 6 && across > Math.abs(ev.clientY - finger.y))) read(ev);
+    const along = Math.abs(ev.clientY - finger.y);
+    if (finger.reads || (across > 6 && across > along)) read(ev);
+    // On its way up or down it no longer rests, even if the browser is slow to start scrolling.
+    else if (along > 6) clearTimeout(finger.rest);
   };
   container.ontouchmove = (ev) => { if (finger?.reads && ev.cancelable) ev.preventDefault(); };
   container.onpointerleave = lift;
@@ -211,6 +214,30 @@ const RIDGE_FOOT = 54;
 const WORDS = 34; // the words above reach this far down into the drawing
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const drawn = new WeakMap(); // the values each ridge shows now, so a change can move from them
+const ridgeSize = (container) => [Math.max(200, container.clientWidth), Math.max(180, container.clientHeight)];
+
+// Where things stand on the ridge of `series`, in a drawing `w` wide and `h` high.
+function ridgePlan(series, w, h) {
+  const n = series.points.length;
+  const low = h - RIDGE_FOOT;
+  const edge = series.mode === 'step' ? 14 : 28;
+  const goal = series.points.map((p) => p.value);
+  const lead = series.mode === 'step' ? series.start : goal[0];
+  const min = Math.min(0, lead, ...goal);
+  const max = Math.max(min + 1, lead, ...goal);
+  const y = (v) => low - ((v - min) / (max - min)) * (low - RIDGE_TOP);
+  const x = (i) => (n === 1 ? w / 2 : edge + (i / (n - 1)) * (w - edge * 2));
+  // The horizon the sun climbs over: the farthest hill or the ridge itself, whichever is higher.
+  const sunX = w * (340 / W);
+  const horizon = Math.min(RIDGE_TOP + (60 / 206) * (low - RIDGE_TOP), y(goal[Math.round(((sunX - edge) / (w - edge * 2)) * (n - 1))]));
+  return {
+    low, edge, goal, x, y, sunX, sunY: horizon + 28, short: goal[n - 1] < 0,
+    line: (shown, dx = 0) => curve([[dx - 20, y(series.mode === 'step' ? series.start : shown[0])], ...shown.map((v, i) => [dx + x(i), y(v)]), [dx + w + 20, y(shown[n - 1])]]),
+    zero: min < 0 ? `<line class="chart-zero" x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}"/><text class="chart-axis" x="24" y="${y(0) < WORDS + 6 ? y(0) + 17 : y(0) - 6}">${series.zeroLabel}</text>` : '',
+  };
+}
+const ridgeLight = (p, i, at = '') => `<g class="ridge-light ${p.mark || ''}" data-i="${i}"${at}><circle r="2.6"/></g>`;
+const RIDGE_DOT = '<circle class="ridge-halo" r="11"/><circle class="ridge-dot" r="4"/>';
 
 /**
  * The money left, as the nearest ridge of a landscape: `series` is the same as for renderChart,
@@ -221,26 +248,13 @@ export function renderRidge(container, series, handlers) {
   const n = series.points.length;
   container.textContent = '';
   if (!n) return;
-  const w = Math.max(200, container.clientWidth);
-  const h = Math.max(180, container.clientHeight);
-  const low = h - RIDGE_FOOT;
-  const edge = series.mode === 'step' ? 14 : 28;
-  const goal = series.points.map((p) => p.value);
-  const lead = series.mode === 'step' ? series.start : goal[0];
-  const min = Math.min(0, lead, ...goal);
-  const max = Math.max(min + 1, lead, ...goal);
-  const y = (v) => low - ((v - min) / (max - min)) * (low - RIDGE_TOP);
-  const x = (i) => (n === 1 ? w / 2 : edge + (i / (n - 1)) * (w - edge * 2));
-  const short = goal[n - 1] < 0;
-
-  // The horizon the sun climbs over: the farthest hill or the ridge itself, whichever is higher.
-  const sunX = w * (340 / W);
-  const horizon = Math.min(RIDGE_TOP + (60 / 206) * (low - RIDGE_TOP), y(goal[Math.round(((sunX - edge) / (w - edge * 2)) * (n - 1))]));
+  const [w, h] = ridgeSize(container);
+  const plan = ridgePlan(series, w, h);
+  const { low, edge, goal, x, y } = plan;
   const hills = farHills(w, RIDGE_TOP, low - RIDGE_TOP, low + 20);
-  const lights = series.points.map((p, i) => (p.mark || series.mode === 'line' ? `<g class="ridge-light ${p.mark || ''}" data-i="${i}"><circle r="2.6"/></g>` : '')).join('');
-  const zero = min < 0 ? `<line class="chart-zero" x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}"/><text class="chart-axis" x="24" y="${y(0) < WORDS + 6 ? y(0) + 17 : y(0) - 6}">${series.zeroLabel}</text>` : '';
+  const lights = series.points.map((p, i) => (p.mark || series.mode === 'line' ? ridgeLight(p, i) : '')).join('');
   container.innerHTML = `
-    <svg class="ridge-svg${short ? ' is-short' : ''}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img">
+    <svg class="ridge-svg${plan.short ? ' is-short' : ''}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img">
       <defs>
         <linearGradient id="rf0"><stop offset=".25" stop-color="#1c3f52"/><stop offset=".62" stop-color="#4f6a72"/><stop offset="1" stop-color="#d59a70"/></linearGradient>
         <linearGradient id="rf1"><stop offset=".3" stop-color="#15303f"/><stop offset=".65" stop-color="#35505a"/><stop offset="1" stop-color="#a8705a"/></linearGradient>
@@ -250,12 +264,12 @@ export function renderRidge(container, series, handlers) {
         <linearGradient id="rrim" x1="0" x2="${w}" gradientUnits="userSpaceOnUse"><stop stop-color="#8fb4c4" stop-opacity=".35"/><stop offset=".5" class="rim-mid"/><stop offset="1" class="rim-end"/></linearGradient>
         <filter id="rsoft" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur stdDeviation="4"/></filter>
       </defs>
-      <circle class="ridge-sun" cx="${sunX}" cy="${horizon + 28}" r="64" fill="url(#rsun)"/>
+      <circle class="ridge-sun" cx="${plan.sunX}" cy="${plan.sunY}" r="64" fill="url(#rsun)"/>
       <path class="far f0" d="${hills[0]}" fill="url(#rf0)"/><path class="far f1" d="${hills[1]}" fill="url(#rf1)"/><path class="far f2" d="${hills[2]}" fill="url(#rf2)"/>
       <path class="far-dark" d="${hills[0]}"/>
       <g class="ridge-front">
-        <path class="rim-glow" filter="url(#rsoft)"/><path class="ridge-land" fill="url(#rnear)"/>${zero}<path class="rim"/>${lights}
-        <g class="ridge-here" visibility="hidden"><path class="ridge-beam"/><circle class="ridge-halo" r="11"/><circle class="ridge-dot" r="4"/></g>
+        <path class="rim-glow" filter="url(#rsoft)"/><path class="ridge-land" fill="url(#rnear)"/>${plan.zero}<path class="rim"/>${lights}
+        <g class="ridge-here" visibility="hidden"><path class="ridge-beam"/>${RIDGE_DOT}</g>
       </g>
     </svg>`;
   const svg = container.firstElementChild;
@@ -265,7 +279,7 @@ export function renderRidge(container, series, handlers) {
   let shown = goal;
   let picked = null;
   const paint = () => {
-    const line = curve([[-20, y(series.mode === 'step' ? series.start : shown[0])], ...shown.map((v, i) => [x(i), y(v)]), [w + 20, y(shown[n - 1])]]);
+    const line = plan.line(shown);
     $('.ridge-land').setAttribute('d', ground(line, w + 20, h + 2));
     $('.rim').setAttribute('d', line);
     $('.rim-glow').setAttribute('d', line);
@@ -303,6 +317,88 @@ export function renderRidge(container, series, handlers) {
     show: (i) => { picked = i; here.classList.add('is-moved'); paint(); handlers.onScrub(i); },
     hide: () => { picked = null; here.classList.remove('is-moved'); paint(); handlers.onEnd(); },
   });
+}
+
+const CLIMB = 130; // from the last day of a month up to the first of the next
+
+/**
+ * The ridges of several months in a row, laid over the one that `container` shows. `list` holds
+ * their series, each in 'step' mode, and the month that shows now stands in the middle. Walking
+ * along it only moves the picture, so it keeps up with a finger.
+ *
+ * Returns { step, to, end }: `step` is how many pixels one month takes, `to(at)` goes `at` months
+ * on from the middle one, and `end()` brings the ridge below back.
+ */
+export function walkRidge(container, list) {
+  const svg = container.querySelector('.ridge-svg');
+  const [w, h] = ridgeSize(container);
+  const plans = list.map((s) => ridgePlan(s, w, h));
+  const side = (list.length - 1) / 2;
+  const step = w + CLIMB;
+  const over = Math.round(w / 4); // past the first and the last month it stays level
+  const [from, to] = [-side * step - over, side * step + w + over];
+  const long = to - from;
+  let line = '';
+  let stops = '';
+  let things = '';
+  // The glow reaches as far up and down as it does on the ridge of a single month, whose filter is
+  // sized by its height.
+  const [above, below] = [[], []];
+  plans.forEach((p, k) => {
+    const dx = (k - side) * step;
+    const first = p.y(list[k].start);
+    const own = p.line(p.goal, dx);
+    if (!k) {
+      line = `M${from} ${first.toFixed(1)}L${own.slice(1)}`;
+    } else {
+      // Up from the month before, and on at the slope this one begins with.
+      const [a, b] = [dx - step + w + 20, dx - 20];
+      const third = (b - a) / 3;
+      const slope = (p.y(p.goal[0]) - first) / (p.x(0) + 20);
+      line += `C${a + third} ${plans[k - 1].y(plans[k - 1].goal.at(-1)).toFixed(1)} ${b - third} ${(first - slope * third).toFixed(1)} ${b} ${first.toFixed(1)}${own.slice(own.indexOf('C'))}`;
+    }
+    const ys = [first, ...p.goal.map(p.y)];
+    const [high, deep] = [Math.min(...ys), Math.max(...ys)];
+    const room = (deep - high) * 0.2;
+    for (const x of [k ? dx - 20 : from, k < side * 2 ? dx + w + 20 : to]) { above.push(`${x},${high - room}`); below.unshift(`${x},${deep + room}`); }
+    const at = (x) => ((dx + x - from) / long).toFixed(5);
+    stops += `<stop offset="${at(0)}" stop-color="#8fb4c4" stop-opacity=".35"/><stop offset="${at(w / 2)}" class="rim-mid"/><stop offset="${at(w)}" class="rim-end${p.short ? ' is-short' : ''}"/>`;
+    const spot = (i) => ` transform="translate(${p.x(i)} ${p.y(p.goal[i])})"`;
+    things += `<g transform="translate(${dx})">${list[k].points.map((q, i) => (q.mark ? ridgeLight(q, i, spot(i)) : '')).join('')}${list[k].marker == null ? '' : `<g${spot(list[k].marker)}>${RIDGE_DOT}</g>`}</g>`;
+  });
+  line += `L${to} ${plans.at(-1).y(plans.at(-1).goal.at(-1)).toFixed(1)}`;
+  const zeros = plans.map((p, k) => (p.zero ? `<g transform="translate(${(k - side) * step})">${p.zero}</g>` : '')).join('');
+  const box = document.createElement('div');
+  box.className = 'ridge-walk';
+  box.setAttribute('aria-hidden', 'true');
+  const open = `style="left:${from}px;width:${long}px;height:${h}px" viewBox="${from} 0 ${long} ${h}"`;
+  const rim = (id) => `<linearGradient id="${id}" x1="${from}" x2="${to}" gradientUnits="userSpaceOnUse">${stops}</linearGradient>`;
+  box.innerHTML = `
+    <svg class="walk-glow" ${open}>
+      <defs>${rim('wglow')}<filter id="wsoft" filterUnits="userSpaceOnUse" x="${from}" y="0" width="${long}" height="${h}"><feGaussianBlur stdDeviation="4"/></filter><clipPath id="wreach"><path d="M${[...above, ...below].join('L')}Z"/></clipPath></defs>
+      <path class="rim-glow" filter="url(#wsoft)" clip-path="url(#wreach)" d="${line}"/>
+    </svg>
+    <svg class="walk-land" ${open}>
+      <defs>${rim('wrim')}</defs>
+      <path fill="url(#rnear)" d="${ground(line, to, h + 2, from)}"/>${zeros}<path class="rim" d="${line}"/>${things}
+    </svg>`;
+  const parts = [...box.children];
+  const sun = svg.querySelector('.ridge-sun');
+  container.append(box);
+  svg.classList.add('is-walked');
+  return {
+    step,
+    to(at) {
+      for (const part of parts) part.style.transform = `translate3d(${-at * step}px, 0, 0)`;
+      const k = Math.min(list.length - 2, Math.max(0, Math.floor(at) + side));
+      sun.setAttribute('cy', between(plans[k].sunY, plans[k + 1].sunY, smooth(Math.min(1, Math.max(0, at + side - k)))));
+    },
+    end() {
+      box.remove();
+      svg.classList.remove('is-walked');
+      sun.setAttribute('cy', plans[side].sunY);
+    },
+  };
 }
 
 /* ---------- category ridges ---------- */

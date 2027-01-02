@@ -25,7 +25,7 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preload" href="fonts/ysabeau-office.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=27">
+  <link rel="stylesheet" href="styles.css?v=28">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -61,7 +61,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=27"></script>
+  <script type="module" src="app.js?v=28"></script>
 </head>
 <body>
   <!-- The night behind every screen. app.js sets its kind, its height and the hour. -->
@@ -688,6 +688,7 @@
       </div>
       <p class="big pad-amount" id="padAmount" aria-live="polite">$0.00</p>
       <p class="pad-hint" id="padHint" hidden></p>
+      <div class="pad-logged" id="padLogged" hidden><span role="status"></span><button class="text-btn" id="padUndo" type="button">Undo</button></div>
       <div class="stmt-pad" id="padStmt" hidden>
         <div class="stmt-amounts">
           <button type="button" data-stmt="balance" aria-pressed="true"><span>Statement</span><strong id="stmtBalance"></strong></button>
@@ -711,6 +712,7 @@
         <input id="padDate" type="date" hidden>
       </div>
       <div class="keypad" id="keypad"></div>
+      <div class="tiles" id="padTiles" role="group" aria-label="Log it for"></div>
       <p class="form-error" id="padError" role="alert"></p>
       <button class="btn primary block" id="padSave" type="button">Log</button>
       <div class="pad-links">

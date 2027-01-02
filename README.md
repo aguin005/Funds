@@ -17,7 +17,7 @@
   <img src="docs/screenshots/home.png" width="190" alt="Home screen under a night sky: $600.36 left until payday on Apr 4, $37 a day for 16 days, a ridge that steps down with each bill toward a glowing horizon, Budget, Spent and Still due, and the next bills">
   <img src="docs/screenshots/payday.png" width="190" alt="Just after payday, under a dark sky, Funds asks How much did you get paid on Mar 5, with Enter amount and Same, $2,700 buttons">
   <img src="docs/screenshots/bills.png" width="190" alt="Bills on a path that starts today, $1,288.50 still due: Car insurance on Mar 21, Blue card on Mar 24, Desk chair on Mar 26 and Student loan on Mar 28, each with a glowing light">
-  <img src="docs/screenshots/log-purchase.png" width="190" alt="Log a purchase sheet with a ridge for its top edge and a large keypad: $18.50 for Dining leaves $36 a day until payday">
+  <img src="docs/screenshots/log-purchase.png" width="190" alt="Log a purchase sheet with a ridge for its top edge, a large keypad and a tile for each category with what it has left: $18.50 leaves $38 a day until payday">
   <img src="docs/screenshots/card-statement.png" width="190" alt="Blue card statement of $500.00 with $300.00 being paid: $200.00 rolls over, about $3.67 in interest next month at 22% APR, above a large keypad">
   <img src="docs/screenshots/debt-free-plan.png" width="190" alt="Debt-free plan showing Debt-free by May 2033 with a payoff chart and the order the two debts are paid off">
   <img src="docs/screenshots/net-worth.png" width="190" alt="Net worth of $6,380.00, up $720.00 since February, with a line chart that turns dashed for the months ahead and rows for savings, Roth IRA, credit cards, loans and pay later">
@@ -36,6 +36,9 @@ No account, no ads and no bank login. Everything you enter stays on your phone.
 
 ### See what's left at a glance
 One big number shows your budget minus your bills and spending, and right under it, how much you can spend each day until payday, like "$34 a day for 29 days". The ridge below them is your money through the pay month: it drops on each due date and purchase, with a light for every bill, and you can drag across it to see where you will be on any day. The sky behind it is one long night, and the sun comes up as payday gets closer. Under the ridge are your budget, what you have spent and what is still due, and **Up next** lists the next three bills with their dates, saying "Due tomorrow" or "Due in 3 days" when one is less than a week away. Switch to 3M, 6M or 1Y to look ahead.
+
+### Walk into next month
+Pull the big number sideways and the land comes along: past your last bills, up over payday while the sky gets light, and down into the next month. The number, the days left and the sky follow your finger, and it springs back if you turn around. The arrows at the top walk there too. Dragging on the graph still reads a day.
 
 ### A budget that runs from payday to payday
 Tell Funds when you get paid: weekly, every 2 weeks, twice a month or monthly. If you are paid monthly or twice a month, each budget month starts on payday instead of the 1st. Paid on the 5th? December's budget runs from Dec 5 up to your January payday, and a bill due on the 3rd comes out of the paycheck before it, since that is the money that pays it.
@@ -60,6 +63,9 @@ Credit cards, pay later plans (Affirm, Klarna, Afterpay), loans, housing, bills,
 ### Swipe to pay
 Swipe a bill right to mark it paid. Card and loan balances drop by your payment, with a month of interest counted, or by exactly what you chose to pay when the card has a statement. Savings balances grow with each transfer and their APY. Swipe left to edit or remove. Marking paid and removing each come with a one-tap Undo.
 
+### Run down the lights
+On bill day, rest your finger on a light for a moment and run it along the path: every light you pass goes out, and the total drops as you go. Run back and they light up again. Let go, and all of those bills are paid at once, with one Undo.
+
 ### See if card interest rolls over
 Tap a credit card and add its **statement**: type the statement balance and how much you are paying. Funds tells you right away whether anything rolls over and about how much interest it adds next month, from the card's APR.
 
@@ -71,8 +77,8 @@ Tap a credit card and add its **statement**: type the statement balance and how 
 
 The interest is an estimate: one month on the part you did not pay. New purchases usually start to collect interest too until you pay a statement in full.
 
-### Log a purchase in two taps
-A big keypad and one-tap categories make logging lunch or gas fast. The cents fill in on their own, so typing 1850 is $18.50, and as you type, Funds shows what the purchase leaves, like "Leaves $35 a day until payday". Catching up on another day? Funds keeps the date you picked for the rest of the day, with **Use today** to go back. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over. A category past its limit says by how much, like "$30.00 over".
+### Type it, tap where it goes
+Your categories stand right under a big keypad, each with what it has left. Type the amount, tap the category, and the purchase is logged. The sheet waits a moment for the next one, with Undo if it went to the wrong place. The cents fill in on their own, so typing 1850 is $18.50, and as you type, Funds shows what the purchase leaves, like "Leaves $35 a day until payday". Catching up on another day? Funds keeps the date you picked for the rest of the day, with **Use today** to go back. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over. A category past its limit says by how much, like "$30.00 over".
 
 ### Roll leftover money forward
 When a month ends, Funds asks what to do with what is left: carry it into the new month, add it to a savings goal, or leave it where it is. Went over budget? Carry the difference forward so the new month covers it. Turn on **Carry over** in Settings and it happens on its own every month.
@@ -202,7 +208,7 @@ Then open http://localhost:8000.
 
 ### Testing
 
-Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, credit card statements, everyday spending with its ridges and pie, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, and backup, transfer, hidden amounts, calendar files and offline use.
+Run `node tests/run.mjs` to test the app in a headless Chromium, using Playwright from this project or installed globally with its browser. Add a word to run only the suites whose file name contains it, as in `node tests/run.mjs hours`. The suites cover bills, credit card statements, everyday spending with its ridges and pie, pay schedules and paydays, hours worked, month-end leftover and budget changes, Insights, what a finger can pull, hold and run down, and backup, transfer, hidden amounts, calendar files and offline use.
 
 ### Files
 
@@ -235,10 +241,10 @@ When the IRS announces a new year's IRA limit (usually in November), add it to `
 
 ### Releasing an update
 
-Raise the version number everywhere it appears, so phones never mix old and new files: `?v=27` in `index.html`, `app.js`, `calendar.js`, `chart.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 27 to 28:
+Raise the version number everywhere it appears, so phones never mix old and new files: `?v=28` in `index.html`, `app.js`, `calendar.js`, `chart.js`, `insights.js` and `plan.js`, and `CACHE` and `V` in `sw.js`. For example, from 28 to 29:
 
 ```bash
-sed -i 's/?v=27/?v=28/g' index.html app.js calendar.js chart.js insights.js plan.js && sed -i "s/funds-v27/funds-v28/; s/const V = '27'/const V = '28'/" sw.js
+sed -i 's/?v=28/?v=29/g' index.html app.js calendar.js chart.js insights.js plan.js && sed -i "s/funds-v28/funds-v29/; s/const V = '28'/const V = '29'/" sw.js
 ```
 
 If the app ever fails to start, it shows a **Reload Funds** button that clears the saved app files (not your budget data) and reloads.

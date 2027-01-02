@@ -37,15 +37,17 @@ function kit(page, base, count, allowed) {
     page, base, sent, click: (sel) => page.click(sel),
     // For an error the test causes on purpose.
     allow: (pattern) => allowed.push(pattern),
-    async open(data, { now = '2031-03-18T10:00:00', hash = '' } = {}) {
+    async open(data, { now = '2031-03-18T10:00:00', hash = '', hints = false } = {}) {
       await page.clock.setFixedTime(new Date(now));
       // Seeds storage once, before the app starts, so a later reload keeps what the app saved.
-      await page.addInitScript(([d, flag]) => {
+      await page.addInitScript(([d, flag, h]) => {
         if (location.protocol !== 'http:' || sessionStorage.getItem(flag)) return;
         sessionStorage.setItem(flag, '1');
         localStorage.clear();
+        // Gestures show themselves once, when nothing has happened for a while. Only their own tests wait for it.
+        if (!h) localStorage.setItem('funds:known', '["walk","run"]');
         if (d) localStorage.setItem('funds:v1', JSON.stringify(d));
-      }, [data, `seeded${++opened}`]);
+      }, [data, `seeded${++opened}`, hints]);
       await page.goto(`${base}?open=${opened}${hash}`);
       await page.waitForFunction(() => window.fundsReady);
     },

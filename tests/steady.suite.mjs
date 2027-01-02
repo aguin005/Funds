@@ -181,8 +181,11 @@ export default {
     await t.click('#addFab');
     await t.shown('#padDialog');
     t.ok(await overflow() === 'hidden', 'the page should not scroll behind a sheet');
-    await t.click('#padSave');
-    await t.see('#padError', 'Enter an amount.');
+    await t.page.waitForFunction(() => !document.querySelector('#padDialog').getAnimations().length);
+    const at = await top(t, '#keypad');
+    await t.click('#padTiles [data-cat="gas"]');
+    await t.see('#padError', 'Type the amount first.');
+    t.ok(await top(t, '#keypad') === at, `the keys should stay at ${at}, got ${await top(t, '#keypad')}`);
     await t.keys('5');
     await t.see('#padError', '');
     await t.page.keyboard.press('Escape');
@@ -297,8 +300,12 @@ export default {
     await t.click('[data-view="spending"]');
     await t.click('#logBtn');
     await t.keys('5 00');
-    await t.click('#padCats [data-cat="gas"]');
-    await t.page.evaluate(() => document.querySelector('#padSave').click());
+    await t.click('#padTiles [data-cat="gas"]');
+    await t.page.evaluate(() => new Promise((ok) => {
+      const sheet = document.querySelector('#padDialog');
+      sheet.addEventListener('close', () => ok(), { once: true });
+      sheet.querySelector('[data-close]').click();
+    }));
     const [rows, bar] = await t.page.evaluate(() => [document.querySelectorAll('#buyList .item').length, document.querySelector('[data-cat="gas"] .brk-bar span').getAnimations().length]
       .map((n, i) => (i ? n : [n, [...document.querySelectorAll('#buyList .item')].filter((r) => r.getAnimations().length).length].join())));
     t.ok(rows === '4,4' && bar === 1, `four purchases on the move and one bar, got ${rows} and ${bar}`);

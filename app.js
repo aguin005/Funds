@@ -7,17 +7,17 @@ import {
   statementFor, statementIn, rolledOver,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, startsOnPayday, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=27';
-import { buildRecommendations, budgetForecast } from './insights.js?v=27';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=27';
-import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=27';
-import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=27';
-import { isGone, balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=27';
-import { suggestNames, guessType } from './suggest.js?v=27';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=27';
-import { encodeQR, byteCapacity } from './qr.js?v=27';
-import { createKeypad } from './keypad.js?v=27';
-import { enableSwipe } from './swipe.js?v=27';
+} from './logic.js?v=28';
+import { buildRecommendations, budgetForecast } from './insights.js?v=28';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=28';
+import { renderChart, renderRidge, walkRidge, renderRidges, renderPace, renderPie } from './chart.js?v=28';
+import { curve, horizonSVG, moonSVG, drawStars, between, smooth } from './sky.js?v=28';
+import { isGone, balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=28';
+import { suggestNames, guessType } from './suggest.js?v=28';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=28';
+import { encodeQR, byteCapacity } from './qr.js?v=28';
+import { createKeypad } from './keypad.js?v=28';
+import { enableSwipe, enableRun } from './swipe.js?v=28';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -198,10 +198,10 @@ const fmtWhole = (n) => (hidden ? maskedMoney() : realWhole(n));
 
 // Shows a formatted amount large, with small cents, sized so long ones fit.
 // `room` is the longest text to leave room for, so the size can hold while the number changes.
+const bigSize = (n) => (n <= 7 ? 'xl' : n <= 9 ? 'l' : n <= 11 ? 'm' : 's');
 function setBig(el, text, room = 0) {
   el.innerHTML = esc(text).replace(/[.,]\d\d(?=\D*$)/, '<small>$&</small>');
-  const n = Math.max(text.length, room);
-  el.dataset.size = n <= 7 ? 'xl' : n <= 9 ? 'l' : n <= 11 ? 'm' : 's';
+  el.dataset.size = bigSize(Math.max(text.length, room));
 }
 
 // A number rolls from what it shows to its new value, if it can be seen. `write` shows a value.
@@ -273,7 +273,7 @@ function placeToast() {
   el.style.setProperty('--scrolled', `${host === document.body ? 0 : host.scrollTop}px`);
 }
 
-function toast(msg, action = null) {
+function toast(msg, action = null, stay = action ? 6000 : 2600) {
   const el = $('#toast');
   placeToast();
   $('#toastText').textContent = msg;
@@ -284,7 +284,7 @@ function toast(msg, action = null) {
   el.classList.toggle('has-action', !!action);
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), action ? 6000 : 2600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), stay);
 }
 
 $('#toastAction').addEventListener('click', () => {
@@ -746,9 +746,9 @@ function setDelta(text, tone = '') {
 }
 
 // With the budget starting on payday, the hero says when the money has to last until.
-function heroLabel() {
+function heroLabel(m) {
   if (budgetStartDay(state) === 1) return 'Left to spend';
-  return `Left until payday, ${shortDate(addDays(periodRange(state, view).end, 1))}`;
+  return `Left until payday, ${shortDate(addDays(periodRange(state, m).end, 1))}`;
 }
 
 // Amounts in the three small stat boxes: cents only under a thousand, so they fit.
@@ -858,20 +858,36 @@ function renderUpNext(s) {
 // The date that opens a row: "Dec 21", or "Any day" when it has none.
 const whenHTML = (iso) => `<span class="when">${iso ? esc(shortDate(iso)) : 'Any day'}</span>`;
 
+// What stands over the ridge for month m: the money left, the lines under it, and the hour of its sky.
+function heroOf(m) {
+  const s = monthSummary(state, m);
+  const B = s.budget.amount;
+  const r = periodRange(state, m);
+  const now = nowMonth();
+  let days = ['', ''];
+  safely('day line', () => { days = dayLines(m, s); });
+  return {
+    m,
+    value: s.remaining,
+    label: s.remaining < 0 ? 'Over budget by' : heroLabel(m),
+    days,
+    delta: B > 0 ? [hidden ? `${fmt(s.committed)} committed` : `${fmt(s.committed)} committed, ${Math.round((s.committed / B) * 100)}% of budget`, s.committed > B ? 'down' : 'up']
+      : [s.committed ? `${fmt(s.committed)} committed, set a budget` : 'Set a budget to get started'],
+    // A month that is over ends in daylight, and one still to come waits in the dark.
+    hour: m === now ? daysBetween(r.start, todayISO()) / Math.max(1, r.days - 1) : monthDiff(m, now) > 0 ? 1 : 0,
+  };
+}
+
 // The hero when nobody is scrubbing the chart: this month's money left.
 function heroDefault() {
   heroRoom = 0;
   $('#heroHead').classList.remove('is-reading');
-  const s = monthSummary(state, view);
-  const B = s.budget.amount;
-  setHeroLabel(s.remaining < 0 ? 'Over budget by' : heroLabel(), s.remaining < 0);
-  showHeroValue(s.remaining, true);
+  const h = heroOf(view);
+  setHeroLabel(h.label, h.value < 0);
+  showHeroValue(h.value, true);
   $('#scrubReadout').textContent = '';
-  safely('day line', () => renderDayLine(s));
-  // A month that is over ends in daylight, and one still to come waits in the dark.
-  const r = periodRange(state, view);
-  const now = nowMonth();
-  setHour(view === now ? daysBetween(r.start, todayISO()) / Math.max(1, r.days - 1) : monthDiff(view, now) > 0 ? 1 : 0);
+  setDayLines(h.days);
+  setHour(h.hour);
 
   if (series && series.mode === 'line') {
     const first = series.points[0];
@@ -884,20 +900,16 @@ function heroDefault() {
     }
     return;
   }
-  if (B > 0) {
-    setDelta(hidden ? `${fmt(s.committed)} committed` : `${fmt(s.committed)} committed, ${Math.round((s.committed / B) * 100)}% of budget`, s.committed > B ? 'down' : 'up');
-  } else {
-    setDelta(s.committed ? `${fmt(s.committed)} committed, set a budget` : 'Set a budget to get started');
-  }
+  setDelta(...h.delta);
 }
 
-function buildSeries() {
+function buildSeries(m = view) {
   const range = state.settings.chartRange || '1M';
   const zeroLabel = realWhole(0);
 
   if (range === '1M') {
-    const t = monthTimeline(state, view);
-    const { paidMap } = monthSummary(state, view);
+    const t = monthTimeline(state, m);
+    const { paidMap } = monthSummary(state, m);
     const points = t.points.map((p) => ({
       ...p,
       label: shortDate(p.date),
@@ -908,20 +920,20 @@ function buildSeries() {
       mode: 'step',
       start: t.start,
       points,
-      marker: view === nowMonth() ? daysBetween(t.range.start, todayISO()) : null,
+      marker: m === nowMonth() ? daysBetween(t.range.start, todayISO()) : null,
       zeroLabel,
-      summary: `Money left through ${monthLabel(view)}, from ${fmt(t.start)} down to ${fmt(end)} as payments come due and purchases are logged.`,
+      summary: `Money left through ${monthLabel(m)}, from ${fmt(t.start)} down to ${fmt(end)} as payments come due and purchases are logged.`,
     };
   }
 
   const n = { '3M': 3, '6M': 6, '1Y': 12 }[range] || 6;
-  const points = monthsTimeline(state, view, n).map((p) => ({ ...p, label: monthLabel(p.month, true) }));
+  const points = monthsTimeline(state, m, n).map((p) => ({ ...p, label: monthLabel(p.month, true) }));
   return {
     mode: 'line',
     points,
     marker: null,
     zeroLabel,
-    summary: `Money left after expenses for ${n} months from ${monthLabel(view)}: ${points.map((p) => `${p.label} ${fmt(p.value)}`).join(', ')}.`,
+    summary: `Money left after expenses for ${n} months from ${monthLabel(m)}: ${points.map((p) => `${p.label} ${fmt(p.value)}`).join(', ')}.`,
   };
 }
 
@@ -989,17 +1001,23 @@ function drawRest() {
   for (const [name, fn] of parts) safely(name, fn);
 }
 
+// The month in the top bar.
+function setMonthLabel(m) {
+  const label = $('#monthLabel');
+  const isCurrent = m === nowMonth();
+  label.innerHTML = `<span class="m-long">${esc(monthLabel(m))}</span><span class="m-short">${esc(monthLabel(m, true))}</span>`;
+  label.classList.toggle('is-current', isCurrent);
+  const span = budgetStartDay(state) > 1 ? periodSpan(m) : '';
+  label.setAttribute('aria-label', `${monthLabel(m)}${span ? `, ${span}` : ''}${isCurrent ? '' : ', tap to jump to this month'}`);
+  label.title = span || (isCurrent ? '' : 'Jump to this month');
+}
+
 function render() {
+  endWalk(false);
+  ready = null;
   followNow();
   const s = monthSummary(state, view);
-  const isCurrent = view === nowMonth();
-
-  const label = $('#monthLabel');
-  label.innerHTML = `<span class="m-long">${esc(monthLabel(view))}</span><span class="m-short">${esc(monthLabel(view, true))}</span>`;
-  label.classList.toggle('is-current', isCurrent);
-  const span = budgetStartDay(state) > 1 ? periodSpan(view) : '';
-  label.setAttribute('aria-label', `${monthLabel(view)}${span ? `, ${span}` : ''}${isCurrent ? '' : ', tap to jump to this month'}`);
-  label.title = span || (isCurrent ? '' : 'Jump to this month');
+  setMonthLabel(view);
 
   $('#setup').hidden = Object.keys(state.budgets).length > 0 || !!(state.paySchedule && state.paySchedule.ask);
   $('#hideBtn').setAttribute('aria-pressed', String(hidden));
@@ -1336,7 +1354,20 @@ function fitSort() {
 }
 document.fonts?.ready.then(() => { fitted = null; fitSort(); });
 
+let takes = new Map(); // what each unpaid bill in the list takes, by lightOf
+const lightOf = (id, month) => `${id}|${month || ''}`;
+
+// What the bills still take, and how many there are.
+function showOwed(due, n) {
+  rollTo($('#owedBig'), due, (left) => setBig($('#owedBig'), fmt(left)));
+  const until = startsOnPayday(state) ? 'payday' : monthName(addMonths(view, 1));
+  $('#owedSub').textContent = n
+    ? `still due, ${n} bill${n === 1 ? '' : 's'} ${view !== nowMonth() ? `in ${monthName(view)}` : startsOnPayday(state) ? 'before payday' : 'this month'}`
+    : `due. Clear sky until ${until}.`;
+}
+
 function renderList(s) {
+  lightRun.callOff();
   const { sort, paidLast } = state.settings;
   const ordered = sortExpenses(s.items, sort, s.paidMap, paidLast, budgetStartDay(state));
   // Plans not counted this month always sit at the end of the list.
@@ -1429,14 +1460,10 @@ function renderList(s) {
   }
   glideRows($('#list'), () => { $('#list').innerHTML = [...counted, ...notCounted, ...yearly].join(''); });
 
-  // What the bills still take.
+  const unpaid = own.filter((x) => !x.isPaid);
+  takes = new Map([...unpaid, ...crossing].map(({ e, month }) => [lightOf(e.id, month), e.payment]));
   $('#owed').hidden = !s.items.length;
-  rollTo($('#owedBig'), s.due, (left) => setBig($('#owedBig'), fmt(left)));
-  const n = own.filter((x) => !x.isPaid).length;
-  const until = startsOnPayday(state) ? 'payday' : monthName(addMonths(view, 1));
-  $('#owedSub').textContent = n
-    ? `still due, ${n} bill${n === 1 ? '' : 's'} ${view !== now ? `in ${monthName(view)}` : startsOnPayday(state) ? 'before payday' : 'this month'}`
-    : `due. Clear sky until ${until}.`;
+  showOwed(s.due, unpaid.length);
 }
 
 // The path from tonight, past each bill, down to where the sun comes up.
@@ -1607,6 +1634,30 @@ enableSwipe($('#list'), {
   onRight: (id, month) => { markSwiped(); togglePaid(id, month); },
   onEdit: (id) => { markSwiped(); openExpense(id); },
   onRemove: (id, month) => { markSwiped(); removeExpense(id, month); },
+});
+
+// Running down the lights: the total and the message say what letting go would do.
+function showRun(rows) {
+  const left = new Map(takes);
+  let sum = 0;
+  for (const li of rows || []) {
+    const light = lightOf(li.dataset.id, li.dataset.month);
+    sum = round2(sum + left.get(light));
+    left.delete(light);
+  }
+  // Bills from another month's budget are not in this month's total.
+  const own = [...left].filter(([light]) => light.endsWith('|'));
+  showOwed(round2(own.reduce((t, [, amount]) => t + amount, 0)), own.length);
+  learned('run');
+  // It stays for as long as the finger does.
+  toast(rows?.length ? `${rows.length} bill${rows.length === 1 ? '' : 's'}, ${fmt(sum)}` : 'Let go to keep them', null, 600000);
+  if (!rows) $('#toast').classList.remove('show');
+}
+
+const lightRun = enableRun($('#list'), {
+  lights: () => [...$('#list').querySelectorAll('.item[data-swipe="bill"]')].filter((li) => takes.has(lightOf(li.dataset.id, li.dataset.month))),
+  show: showRun,
+  take: (rows) => payBills(rows.map(({ dataset: { id, month } }) => ({ id, month: month || view }))),
 });
 
 /* ---------- breakdown ---------- */
@@ -2085,8 +2136,184 @@ function updatePad() {
     $('#padSave').textContent = 'Save paycheck';
   } else {
     $('#padHint').textContent = leavesText(pad.value());
-    $('#padSave').textContent = padMode.id ? 'Save' : buf ? `Log ${realFmt(pad.value())} for ${catName(padCat)}` : 'Log purchase';
+    $('#padSave').textContent = 'Save';
+    if (!padMode.id) paintTiles();
   }
+}
+
+/* A new purchase: the categories stand under the keys, and a tap on one logs it. Every tap is
+   saved right away. The sheet stays a moment for the next purchase, and once it is gone, the page
+   takes them all in at once, with one Undo. */
+
+const PAD_STAY = 1700;
+let justLogged = []; // the purchases since the sheet opened
+let padGoes = 0; // the timer that closes it
+let loggedAt = 0;
+const padStays = () => clearTimeout(padGoes);
+const padLeaves = () => {
+  padStays();
+  padGoes = setTimeout(() => closeDialog(padDialog), PAD_STAY);
+};
+const isNewBuy = () => padMode.kind === 'buy' && !padMode.id;
+const tileOf = (cat) => [...$('#padTiles').children].find((b) => b.dataset.cat === cat);
+
+function loggedText(p) {
+  const month = periodOf(state, p.date);
+  const elsewhere = month !== view ? ` in ${monthLabel(month)}` : p.date !== todayISO() ? ` on ${shortDate(p.date)}` : '';
+  return `Logged ${fmt(p.amount)} for ${catName(p.cat)}${elsewhere}`;
+}
+
+// What each category has left, counting the amount that is being typed.
+function paintTiles() {
+  const box = $('#padTiles');
+  const amount = pad.value();
+  const date = $('#padDate').value;
+  const cats = categorySummary(state, /^\d{4}-\d{2}-\d{2}$/.test(date) ? periodOf(state, date) : view);
+  if ([...box.children].map((b) => b.dataset.cat + b.firstElementChild.textContent).join() !== cats.map((c) => c.id + c.name).join()) {
+    box.innerHTML = cats.map((c) => `<button class="tile" type="button" data-cat="${esc(c.id)}"><b>${esc(c.name)}</b><small></small><i></i><span class="tile-lit"></span></button>`).join('');
+    box.classList.toggle('is-nine', cats.length > 6 && cats.length < 10);
+    box.classList.toggle('is-many', cats.length > 9);
+  }
+  const short = (n) => (n > 0 && n < 10 ? fmt(n) : fmtWhole(Math.floor(n)));
+  cats.forEach((c, k) => {
+    const tile = box.children[k];
+    const sum = round2(c.spent + amount);
+    const left = round2(c.limit - sum);
+    const over = c.limit > 0 && left < 0;
+    const text = c.limit > 0 ? `${short(Math.abs(left))} ${over ? 'over' : 'left'}` : `${short(sum)} so far`;
+    const [, small, bar] = tile.children;
+    small.textContent = text;
+    bar.hidden = !(c.limit > 0);
+    tile.classList.toggle('is-over', over);
+    tile.style.setProperty('--spent', Math.min(1, c.spent / (c.limit || 1)).toFixed(3));
+    tile.style.setProperty('--would', Math.min(1, sum / (c.limit || 1)).toFixed(3));
+    tile.setAttribute('aria-label', `Log for ${c.name}, ${text}`);
+  });
+  box.classList.toggle('has-amount', amount > 0);
+  if (amount > 0) {
+    padStays();
+    sayLogged('');
+  }
+}
+
+// In place of the hint.
+function sayLogged(text) {
+  $('#padLogged').hidden = !text;
+  $('#padLogged span').textContent = text;
+  $('#padHint').hidden = !!text;
+}
+
+// The amount goes to its category, in a curve, or comes back from there.
+function flyAmount(tile, back = false) {
+  if (reducedMotion() || !tile) return;
+  const big = $('#padAmount');
+  const home = padDialog.getBoundingClientRect();
+  const from = big.getBoundingClientRect();
+  const to = tile.children[1].getBoundingClientRect();
+  const across = document.createElement('div');
+  across.className = 'flying';
+  across.setAttribute('aria-hidden', 'true');
+  const down = big.cloneNode(true);
+  down.removeAttribute('id');
+  down.removeAttribute('aria-live');
+  across.append(down);
+  padDialog.append(across);
+  const at = (box) => [box.left - home.left, box.top - home.top + padDialog.scrollTop];
+  const [[x0, y0], [x1, y1]] = [at(from), at(to)];
+  const time = { duration: back ? 340 : 430, direction: back ? 'reverse' : 'normal', fill: 'both' };
+  across.animate([{ transform: `translateX(${x0}px)` }, { transform: `translateX(${x1}px)` }], { ...time, easing: 'cubic-bezier(0.3, 0, 0.3, 1)' });
+  down.animate([{ transform: `translateY(${y0}px)` }, { transform: `translateY(${y1 - 4}px) scale(0.24)` }], { ...time, easing: 'cubic-bezier(0.55, 0.05, 0.6, 1)' });
+  down.animate([{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], time).onfinish = () => across.remove();
+  if (back) {
+    big.animate([{ opacity: 0 }, { opacity: 0, offset: 0.85 }, { opacity: 1 }], time.duration);
+  } else {
+    big.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 520, easing: 'ease-out' });
+    tile.lastElementChild.animate([{ opacity: 0 }, { opacity: 0.55, offset: 0.25 }, { opacity: 0 }], { duration: 900, delay: 330, easing: 'ease-out' });
+  }
+}
+
+function logPurchase(cat) {
+  const amount = pad.value();
+  const date = $('#padDate').value;
+  if (!(amount > 0)) {
+    // The second tap of a double tap.
+    if (performance.now() - loggedAt < 600) {
+      padLeaves();
+      return;
+    }
+    sayLogged('');
+    $('#padError').textContent = 'Type the amount first.';
+    return;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    $('#padError').textContent = 'Pick the date of the purchase.';
+    return;
+  }
+  const p = { id: uid(), amount, cat, note: $('#padNote').value.trim().slice(0, 40), date, at: Date.now() };
+  flyAmount(tileOf(cat));
+  justLogged.push({ ...p, lastCat: state.settings.lastCat });
+  rememberBuyDate(date);
+  state.settings.lastCat = cat;
+  state.purchases.push(p);
+  save();
+  loggedAt = performance.now();
+  $('#padNote').value = '';
+  pad.set(0, { replace: true, places: moneyPlaces() });
+  sayLogged(loggedText(p));
+  padLeaves();
+}
+
+// Undo in the sheet gives the last amount back, ready for the right category.
+$('#padUndo').addEventListener('click', () => {
+  const p = justLogged.pop();
+  if (!p) return;
+  padStays();
+  state.purchases = state.purchases.filter((x) => x.id !== p.id);
+  state.settings.lastCat = p.lastCat;
+  save();
+  $('#padNote').value = p.note;
+  $('#padDate').value = p.date;
+  syncBuyDate();
+  pad.set(p.amount, { replace: true, places: moneyPlaces() });
+  flyAmount(tileOf(p.cat), true);
+});
+
+padDialog.addEventListener('close', () => {
+  padStays();
+  for (const el of padDialog.querySelectorAll('.flying')) el.remove();
+  const ids = new Set(justLogged.map((p) => p.id));
+  const first = justLogged[0];
+  justLogged = [];
+  const buys = state.purchases.filter((p) => ids.has(p.id));
+  if (!buys.length) return;
+  const { lastCat } = state.settings;
+  state.purchases = state.purchases.filter((p) => !ids.has(p.id));
+  state.settings.lastCat = first.lastCat;
+  const text = buys.length === 1 ? loggedText(buys[0]) : `Logged ${buys.length} purchases, ${fmt(round2(buys.reduce((s, p) => s + p.amount, 0)))}`;
+  withUndo(text, () => {
+    state.purchases.push(...buys);
+    state.settings.lastCat = lastCat;
+  });
+});
+
+$('#padTiles').addEventListener('click', (ev) => {
+  const tile = ev.target.closest('.tile');
+  if (tile) logPurchase(tile.dataset.cat);
+});
+// Whoever goes on in the sheet is not done yet.
+padDialog.addEventListener('pointerdown', padStays);
+padDialog.addEventListener('focusin', (ev) => { if (ev.target.matches('input')) padStays(); });
+
+// Enter goes on to the categories, on the one used last. Another Enter logs it there.
+function toTiles() {
+  if (!(pad.value() > 0)) {
+    sayLogged('');
+    $('#padError').textContent = 'Type the amount first.';
+  }
+  const tile = tileOf(state.settings.lastCat) || $('#padTiles').firstElementChild;
+  // A phone has a finger for that, and only puts its keyboard away.
+  if (matchMedia('(pointer: coarse)').matches) document.activeElement?.blur();
+  else if (pad.value() > 0) tile.focus();
 }
 
 function openPad(kind, opts = {}) {
@@ -2100,7 +2327,13 @@ function openPad(kind, opts = {}) {
   $('#padStmt').hidden = !isStatement;
   $('#padNote').hidden = isPay || isHours || isStatement;
   $('#padSign').hidden = isBuy || isPay || isHours || isStatement;
-  $('#padCats').hidden = !isBuy;
+  // A new purchase is logged with a tap on its category. Any other sheet has a button to save it.
+  const isNew = isNewBuy();
+  padDialog.classList.toggle('is-new', isNew);
+  $('#padCats').hidden = !isBuy || isNew;
+  $('#padSave').hidden = isNew;
+  $('#padTiles').hidden = !isNew;
+  sayLogged('');
   $('#padDate').hidden = !isBuy && !isHours;
   $('#padHint').hidden = !isBuy && !isHours && !isStatement;
   $('#padToBill').hidden = !isBuy || !!opts.id;
@@ -2133,6 +2366,8 @@ function openPad(kind, opts = {}) {
   updatePad();
   syncBuyDate();
   openDialog(padDialog);
+  // With more categories than fit, the one used last is in sight.
+  if (isNew) tileOf(state.settings.lastCat)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 
 $('#padCats').addEventListener('click', (ev) => {
@@ -2176,15 +2411,17 @@ padDialog.addEventListener('keydown', (ev) => {
   if (ev.target.matches('input, textarea, select')) {
     if (ev.key === 'Enter' && ['padNote', 'stmtApr'].includes(ev.target.id)) {
       ev.preventDefault();
-      $('#padSave').click();
+      if (isNewBuy()) toTiles();
+      else $('#padSave').click();
     }
     return;
   }
-  // On one of the links at the bottom, Enter presses that link.
-  if (ev.key === 'Enter' && ev.target.closest('.pad-links')) return;
+  // On a category or one of the links, Enter presses it.
+  if (ev.key === 'Enter' && ev.target.closest('.pad-links, .tile, .pad-logged')) return;
   if (/^\d$/.test(ev.key)) pad.press(ev.key);
   else if (ev.key === '.' || ev.key === ',') pad.press('.');
   else if (ev.key === 'Backspace') pad.press('back');
+  else if (ev.key === 'Enter' && isNewBuy()) toTiles();
   else if (ev.key === 'Enter') $('#padSave').click();
   else return;
   ev.preventDefault();
@@ -2240,16 +2477,9 @@ $('#padSave').addEventListener('click', () => {
   }
   const editing = padMode.id;
   closeDialog(padDialog);
-  if (!editing) rememberBuyDate(date);
-  const elsewhere = periodOf(state, date) !== view ? ` in ${monthLabel(periodOf(state, date))}`
-    : date !== todayISO() ? ` on ${shortDate(date)}` : '';
-  withUndo(editing ? 'Purchase saved' : `Logged ${fmt(amount)} for ${catName(padCat)}${elsewhere}`, () => {
+  withUndo('Purchase saved', () => {
     state.settings.lastCat = padCat;
-    if (editing) {
-      state.purchases = state.purchases.map((p) => (p.id === editing ? { ...p, amount, cat: padCat, note, date } : p));
-    } else {
-      state.purchases.push({ id: uid(), amount, cat: padCat, note, date, at: Date.now() });
-    }
+    state.purchases = state.purchases.map((p) => (p.id === editing ? { ...p, amount, cat: padCat, note, date } : p));
   });
 });
 
@@ -2629,26 +2859,24 @@ function leftoverStatus(m, s) {
 }
 
 // Under the big number: how much is safe to spend each day, or for an ended month, where its leftover went.
-function renderDayLine(s) {
-  const per = $('#perDay');
-  const line = $('#leftoverLine');
-  per.hidden = true;
-  line.hidden = true;
-  const a = dailyAllowance(s.remaining, view, new Date(), state);
+// Gives both as HTML, '' for the one that does not show.
+function dayLines(m, s) {
+  const a = dailyAllowance(s.remaining, m, new Date(), state);
   if (a) {
-    if (s.budget.amount > 0 && s.remaining > 0) {
-      per.hidden = false;
-      per.innerHTML = a.days === 1
-        ? `<strong>${esc(dayAmount(s.remaining))}</strong> left to spend today`
-        : `<strong>${esc(dayAmount(a.perDay))}</strong> a day for ${a.days} days`;
-    }
-    return;
+    if (!(s.budget.amount > 0 && s.remaining > 0)) return ['', ''];
+    return [a.days === 1
+      ? `<strong>${esc(dayAmount(s.remaining))}</strong> left to spend today`
+      : `<strong>${esc(dayAmount(a.perDay))}</strong> a day for ${a.days} days`, ''];
   }
-  const text = leftoverStatus(view, s);
-  if (text) {
-    line.hidden = false;
-    line.innerHTML = `<span>${esc(text)}</span>${ICONS.chev}`;
-  }
+  const text = leftoverStatus(m, s);
+  return ['', text ? `<span>${esc(text)}</span>${ICONS.chev}` : ''];
+}
+
+function setDayLines(lines) {
+  ['#perDay', '#leftoverLine'].forEach((id, k) => {
+    $(id).hidden = !lines[k];
+    $(id).innerHTML = lines[k];
+  });
 }
 
 // On Home in the current month: last month ended and nobody has said what to do with what is left.
@@ -4296,26 +4524,245 @@ function changeMonth(delta) {
   }
 }
 
-// Swipe the top of the screen left or right to change months.
+/* Walking: on 1M, the number, the lines under it and the top bar pull the land along, month after
+   month. Between two months stands payday, so the sun comes up on the way. The graph itself is for
+   reading, and the outer 20 px belong to the phone's own swipe back. */
+
+const WALK_SIDE = 2; // months ready on each side
+const WALK_EDGE = 20;
+let walk = null; // { months, land, at, speed, to, lag, sizes, said, frame }: `at` is in months from the middle one
+let ready = null; // the same months, laid out under a finger that has not moved yet
 let swipedMonth = false;
-function enableMonthSwipe(el) {
-  let start = null;
-  el.addEventListener('pointerdown', (ev) => {
-    start = { x: ev.clientX, y: ev.clientY, t: Date.now(), id: ev.pointerId };
-  });
-  el.addEventListener('pointerup', (ev) => {
-    if (!start || ev.pointerId !== start.id) return;
-    const dx = ev.clientX - start.x;
-    const dy = ev.clientY - start.y;
-    const quick = Date.now() - start.t < 800;
-    start = null;
-    if (quick && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      swipedMonth = true;
-      setTimeout(() => { swipedMonth = false; }, 350);
-      changeMonth(dx < 0 ? 1 : -1);
+
+const within = (v, most) => Math.min(most, Math.max(-most, v));
+const canWalk = () => tab === 'home' && !reducedMotion() && series?.mode === 'step' && $('#chart').clientWidth > 0;
+// Everything above the land that a walk moves.
+const walkWords = () => [$('.hero-label-row'), $('.hero-notes'), $('#monthLabel')];
+
+// The months around m, and their land.
+function monthsAround(m) {
+  const months = Array.from({ length: WALK_SIDE * 2 + 1 }, (_, k) => heroOf(addMonths(m, k - WALK_SIDE)));
+  // A longer amount is set smaller. On the way from one to the other, the size changes bit by bit.
+  const big = $('#remaining');
+  const long = (x) => bigSize(fmt(Math.abs(x.value)).length);
+  let sizes = null;
+  if (new Set(months.map(long)).size > 1) {
+    const was = big.dataset.size;
+    sizes = Object.fromEntries(['xl', 'l', 'm', 's'].map((s) => { big.dataset.size = s; return [s, parseFloat(getComputedStyle(big).fontSize)]; }));
+    big.dataset.size = was;
+    for (const x of months) x.size = sizes[long(x)];
+  }
+  return { months, sizes, land: walkRidge($('#chart'), months.map((x) => buildSeries(x.m))) };
+}
+
+// Sets off with month m in the middle, standing `at` months from it. On the way already, it goes on from there.
+function setOff(m, at, set = null) {
+  const around = set || (walk?.land.end(), monthsAround(m));
+  if (walk) {
+    Object.assign(walk, around, { at, said: null, lag: lagNow(), from: at, still: false });
+    return;
+  }
+  cancelAnimationFrame(heroTween);
+  // The sky may still be on its way to this hour.
+  const lit = Number(getComputedStyle($('#sky')).getPropertyValue('--p')) || 0;
+  walk = { ...around, at, speed: 0, to: 0, said: null, frame: 0, from: at };
+  walk.lag = lit - hourAt(at).hour;
+  document.documentElement.classList.add('is-walking');
+}
+
+const lagNow = () => walk.lag * Math.max(0, 1 - Math.abs(walk.at - walk.from) * 6);
+
+// The two months on either side of a place, how far it is from one to the other, and the hour there:
+// night, payday morning halfway, and night again.
+function hourAt(at) {
+  const k = Math.min(WALK_SIDE * 2 - 1, Math.max(0, Math.floor(at) + WALK_SIDE));
+  const t = Math.min(1, Math.max(0, at + WALK_SIDE - k));
+  const [a, b] = [walk.months[k], walk.months[k + 1]];
+  return { a, b, t, hour: t < 0.5 ? between(a.hour, 1, smooth(t * 2)) : between(1, b.hour, smooth(t * 2 - 1)) };
+}
+
+function showWalk() {
+  const { at, land, sizes } = walk;
+  const { a, b, t, hour } = hourAt(at);
+  land.to(at);
+  setHour(hour + lagNow());
+  if (!walk.still) {
+    const value = round2(between(a.value, b.value, smooth(t)));
+    const text = fmt(Math.abs(value));
+    const big = $('#remaining');
+    setBig(big, text);
+    big.style.fontSize = sizes ? `${Math.min(between(a.size, b.size, smooth(t)), sizes[bigSize(text.length)])}px` : '';
+    big.classList.toggle('is-negative', value < 0);
+  }
+  sayMonth(t < 0.5 ? a : b);
+  // The words make way for the next ones.
+  const near = Math.abs(1 - 2 * t);
+  const aside = `translateX(${((t < 0.5 ? -1 : 1) * (1 - near) * 26).toFixed(1)}px)`;
+  const [label, notes, month] = walkWords();
+  for (const el of [label, notes]) {
+    el.style.opacity = (near ** 0.8).toFixed(3);
+    el.style.transform = aside;
+  }
+  month.style.opacity = (0.15 + near * 0.85).toFixed(3);
+}
+
+function sayMonth(x) {
+  if (walk.said === x) return;
+  walk.said = x;
+  $('#remainingLabel').textContent = x.label;
+  setDayLines(x.days);
+  setDelta(...x.delta);
+  setMonthLabel(x.m);
+}
+
+// Solid ground again: the month it was heading for is the one being viewed.
+function endWalk(draw = true) {
+  if (!walk) return;
+  cancelAnimationFrame(walk.frame);
+  const here = walk.months[walk.to + WALK_SIDE];
+  walk.land.end();
+  walk = null;
+  for (const el of walkWords()) { el.style.opacity = ''; el.style.transform = ''; }
+  $('#remaining').style.fontSize = '';
+  heroShown = here.value; // it stands there already, so it does not roll
+  if (view !== here.m) {
+    view = here.m;
+    if (draw) render();
+  } else {
+    setMonthLabel(view);
+    heroDefault();
+  }
+  document.documentElement.classList.remove('is-walking');
+  if (early) {
+    const ev = early;
+    early = null;
+    $('#chart').onpointerdown?.(ev);
+  }
+}
+
+// On to the month `to`, with the speed the finger left it, like something heavy on a spring.
+function glideTo(to) {
+  walk.to = to;
+  cancelAnimationFrame(walk.frame);
+  let last = performance.now();
+  const go = (now) => {
+    if (!walk) return;
+    for (let left = Math.min(0.05, Math.max(0, now - last) / 1000); left > 0; left -= 0.004) {
+      const dt = Math.min(left, 0.004);
+      walk.speed += (-95 * (walk.at - to) - 18.5 * walk.speed) * dt;
+      walk.at += walk.speed * dt;
     }
+    last = now;
+    if (Math.abs(walk.at - to) * walk.land.step < 0.5 && Math.abs(walk.speed) * walk.land.step < 12) {
+      endWalk();
+      return;
+    }
+    showWalk();
+    walk.frame = requestAnimationFrame(go);
+  };
+  walk.frame = requestAnimationFrame(go);
+}
+
+// The arrows and the name of the month walk there too, when it is near.
+function goMonths(delta) {
+  if (!canWalk() || Math.abs(delta) > WALK_SIDE) {
+    endWalk();
+    changeMonth(delta);
+    return;
+  }
+  const heading = walk ? walk.months[walk.to + WALK_SIDE].m : view;
+  const middle = walk ? walk.months[WALK_SIDE].m : view;
+  const m = addMonths(heading, delta);
+  setOff(m, within((walk?.at || 0) - monthDiff(middle, m), WALK_SIDE));
+  showWalk();
+  glideTo(0);
+}
+
+// The top of Home. On the longer ranges, on the other tabs and with Reduce Motion, a swipe changes
+// the month once it is over.
+function enableMonthPull(el) {
+  let pull = null;
+  const settle = () => {
+    ready?.land.end();
+    ready = null;
+  };
+  el.addEventListener('pointerdown', (ev) => {
+    if (!ev.isPrimary || ev.button) return;
+    const edge = ev.pointerType === 'touch' && (ev.clientX < WALK_EDGE || ev.clientX > innerWidth - WALK_EDGE);
+    pull = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: performance.now(), walks: canWalk(), on: false, trail: [] };
+    if (!pull.walks) return;
+    if (edge) { pull = null; return; }
+    if (ev.target.closest('.month')) return;
+    // Land on the move is caught where it is, and the nearest month becomes the middle.
+    if (walk) catchWalk();
+    // Laid out before the finger moves, since that takes longer than a frame on an older phone.
+    else if (!document.body.matches('.enter')) ready = monthsAround(view);
   });
-  el.addEventListener('pointercancel', () => { start = null; });
+  const catchWalk = () => {
+    cancelAnimationFrame(walk.frame);
+    const near = Math.round(walk.at);
+    if (near) setOff(walk.months[near + WALK_SIDE].m, walk.at - near);
+    Object.assign(walk, { speed: 0, to: 0, still: false });
+    Object.assign(pull, { on: true, from: walk.at, trail: [[performance.now(), pull.x]] });
+    showWalk();
+  };
+  el.addEventListener('pointermove', (ev) => {
+    if (!pull?.walks || ev.pointerId !== pull.id) return;
+    if (!pull.on) {
+      const [dx, dy] = [ev.clientX - pull.x, ev.clientY - pull.y];
+      if (Math.hypot(dx, dy) < 7) return;
+      if (Math.abs(dx) <= Math.abs(dy)) {
+        settle();
+        pull = null;
+        return;
+      }
+      if (walk) {
+        catchWalk();
+      } else {
+        setOff(view, 0, ready || monthsAround(view));
+        ready = null;
+        Object.assign(pull, { on: true, from: 0 });
+      }
+      pull.x0 = ev.clientX; // the first few pixels only told where it goes
+      learned('walk');
+      try { el.setPointerCapture(ev.pointerId); } catch { /* not supported */ }
+    }
+    if (!walk) return; // something else has drawn the page
+    pull.trail = [...pull.trail.slice(-4), [performance.now(), ev.clientX]];
+    walk.at = within(pull.from - (ev.clientX - (pull.x0 ?? pull.x)) / walk.land.step, WALK_SIDE);
+    cancelAnimationFrame(walk.frame);
+    walk.frame = requestAnimationFrame(showWalk);
+  });
+  const letGo = (ev) => {
+    if (!pull || ev.pointerId !== pull.id) return;
+    const { x, y, t, on, walks, from, trail } = pull;
+    pull = null;
+    settle();
+    const gone = ev.type === 'pointercancel';
+    const dx = ev.clientX - x;
+    const swiped = !gone && performance.now() - t < 800 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(ev.clientY - y) * 1.5;
+    if (!walks) {
+      if (!swiped) return;
+      muteClicks();
+      changeMonth(dx < 0 ? 1 : -1);
+      return;
+    }
+    if (!on) return;
+    muteClicks();
+    if (!walk) return;
+    if (gone) {
+      glideTo(0);
+      return;
+    }
+    const [[t0, x0], [t1, x1]] = [trail[0], trail.at(-1)];
+    walk.speed = performance.now() - t1 < 70 && t1 > t0 ? -((x1 - x0) / (t1 - t0)) * 1000 / walk.land.step : 0;
+    // Where it would come to rest, or a month on after a short swipe, as long as it has not turned back.
+    const way = Math.round((walk.at + walk.speed * 0.22) * 1.25);
+    const flick = swiped && !from && walk.speed * dx <= 0 ? -Math.sign(dx) : 0;
+    glideTo(within(way || flick, 1));
+  };
+  el.addEventListener('pointerup', letGo);
+  el.addEventListener('pointercancel', letGo);
   el.addEventListener('click', (ev) => {
     if (swipedMonth) {
       ev.stopPropagation();
@@ -4323,15 +4770,117 @@ function enableMonthSwipe(el) {
     }
   }, true);
 }
-enableMonthSwipe($('#heroHead'));
-enableMonthSwipe($('#top'));
+const muteClicks = () => {
+  swipedMonth = true;
+  setTimeout(() => { swipedMonth = false; }, 350);
+};
+enableMonthPull($('#heroHead'));
+enableMonthPull($('#top'));
+
+// A finger on the graph while its land is still moving reads once it has come to rest, so that
+// nothing slides away under it.
+let early = null;
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave']) {
+  $('.hero').addEventListener(type, (ev) => {
+    if (!walk || !ev.target.closest('#chart')) return;
+    ev.stopPropagation();
+    if (type === 'pointerdown' || (type === 'pointermove' && (early || ev.pointerType === 'mouse'))) early = ev;
+    else if (type !== 'pointermove') early = null;
+  }, true);
+}
+// Whatever else is pressed, by finger or key, finds the month it was heading for.
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest(swipedMonth ? '#top, #heroHead' : '#top .month')) endWalk();
+}, true);
+document.addEventListener('keydown', () => endWalk(), true);
+window.addEventListener('resize', () => {
+  endWalk();
+  ready?.land.end();
+  ready = null;
+});
+
+// The land leans toward the next month and back. The number stays: no money has moved.
+function nudgeWalk() {
+  setOff(view, 0);
+  walk.still = true;
+  const t0 = performance.now();
+  const go = (now) => {
+    if (!walk) return;
+    const t = Math.min(1, Math.max(0, now - t0) / 1600);
+    if (t === 1) {
+      endWalk();
+      return;
+    }
+    walk.at = 0.11 * Math.sin(Math.PI * t) ** 2;
+    showWalk();
+    walk.frame = requestAnimationFrame(go);
+  };
+  walk.frame = requestAnimationFrame(go);
+}
+
+/* ---------- what a finger can do shows itself once ---------- */
+
+// Each of these has no button, so the first time it could be used, it moves a little by itself,
+// with one line of words. It waits until nothing has happened for a moment, and whoever has found
+// it already never sees it. With Reduce Motion, only the words come.
+const HINTS = {
+  walk: {
+    words: 'Pull the number sideways to walk to the next month',
+    fits: () => tab === 'home' && series?.mode === 'step' && $('#setup').hidden && scrollY < 40,
+    move: nudgeWalk,
+  },
+  run: {
+    words: 'Hold a light, then run down the path to pay several bills',
+    fits: () => tab === 'expenses' && expView === 'bills' && $('#list').matches('.is-path') && lightRun.inSight().length > 1,
+    move: lightRun.nudge,
+  },
+};
+const QUIET = 2500;
+let quiet = 0;
+let hinting = null;
+let pressed = false; // a finger on the screen, even one that rests, is someone doing something
+const known = () => { try { return JSON.parse(localStorage.getItem('funds:known')) || []; } catch { return null; } };
+
+function learned(name) {
+  if (hinting === name) $('#toast').classList.remove('show');
+  hinting = null;
+  const all = known();
+  if (!all || all.includes(name)) return;
+  try { localStorage.setItem('funds:known', JSON.stringify([...all, name])); } catch { /* private mode */ }
+}
+
+function offerHint() {
+  const all = known();
+  // Without a memory, it would come again at every start.
+  if (!all || pressed || document.hidden || walk || leaving.size || document.querySelector('dialog[open], #toast.show, #heroHead.is-reading, input:focus, select:focus')) return;
+  const name = Object.keys(HINTS).find((k) => !all.includes(k) && HINTS[k].fits());
+  if (!name) return;
+  learned(name);
+  if (!known()?.includes(name)) return;
+  if (!reducedMotion()) HINTS[name].move();
+  toast(HINTS[name].words, null, 5500);
+  hinting = name;
+}
+const waitForQuiet = () => {
+  clearTimeout(quiet);
+  quiet = setTimeout(offerHint, QUIET);
+};
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'keydown', 'scroll']) {
+  window.addEventListener(type, () => {
+    if (type === 'pointerdown') pressed = true;
+    if (type === 'pointerup' || type === 'pointercancel') pressed = false;
+    waitForQuiet();
+  }, { capture: true, passive: true });
+}
+waitForQuiet();
 
 $('#remaining').addEventListener('click', () => setHidden(!hidden));
-$('#prevMonth').addEventListener('click', () => changeMonth(-1));
-$('#nextMonth').addEventListener('click', () => changeMonth(1));
+$('#prevMonth').addEventListener('click', () => goMonths(-1));
+$('#nextMonth').addEventListener('click', () => goMonths(1));
 $('#monthLabel').addEventListener('click', () => {
   const now = nowMonth();
-  if (now !== view) changeMonth(monthDiff(view, now));
+  const heading = walk ? walk.months[walk.to + WALK_SIDE].m : view;
+  if (now !== heading) goMonths(monthDiff(heading, now));
 });
 
 $('#addFab').addEventListener('click', () => {
