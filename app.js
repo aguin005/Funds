@@ -7,17 +7,17 @@ import {
   statementFor, statementIn, rolledOver,
   periodOf, periodRange, billMonth, dueDate, isPaidIn, crossingBills, budgetStartDay, startsOnPayday, addDays, daysBetween, paydaysToEnter,
   workOn, timeCard, cardBefore, cardAfter, paydayAfter, hoursIn, takeHomeShare, nextHoursPay, cardPay,
-} from './logic.js?v=26';
-import { buildRecommendations, budgetForecast } from './insights.js?v=26';
-import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=26';
-import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=26';
-import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=26';
-import { isGone, balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=26';
-import { suggestNames, guessType } from './suggest.js?v=26';
-import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=26';
-import { encodeQR, byteCapacity } from './qr.js?v=26';
-import { createKeypad } from './keypad.js?v=26';
-import { enableSwipe } from './swipe.js?v=26';
+} from './logic.js?v=27';
+import { buildRecommendations, budgetForecast } from './insights.js?v=27';
+import { REMINDERS, calendarPlan, buildICS } from './calendar.js?v=27';
+import { renderChart, renderRidge, renderRidges, renderPace, renderPie } from './chart.js?v=27';
+import { curve, horizonSVG, moonSVG, drawStars } from './sky.js?v=27';
+import { isGone, balanceAfterPaid, debtPlan, paycheckPlan, goalProgress, netWorth, netWorthSeries } from './plan.js?v=27';
+import { suggestNames, guessType } from './suggest.js?v=27';
+import { encodeData, decodeData, makeLinks, parsePart, addPart } from './transfer.js?v=27';
+import { encodeQR, byteCapacity } from './qr.js?v=27';
+import { createKeypad } from './keypad.js?v=27';
+import { enableSwipe } from './swipe.js?v=27';
 
 const STORAGE_KEY = 'funds:v1';
 const HIDE_KEY = 'funds:hide';
@@ -204,6 +204,31 @@ function setBig(el, text, room = 0) {
   el.dataset.size = n <= 7 ? 'xl' : n <= 9 ? 'l' : n <= 11 ? 'm' : 's';
 }
 
+// A number rolls from what it shows to its new value, if it can be seen. `write` shows a value.
+const rolls = new WeakMap();
+function rollTo(el, value, write) {
+  const was = rolls.get(el);
+  cancelAnimationFrame(was?.frame);
+  const roll = { shown: value, frame: 0 };
+  rolls.set(el, roll);
+  if (!was || was.shown === value || hidden || reducedMotion() || el.closest('[hidden]')) {
+    write(value);
+    return;
+  }
+  const from = was.shown;
+  let start = 0;
+  const step = (now) => {
+    start ||= now;
+    const t = Math.min(1, (now - start) / 520);
+    roll.shown = t < 1 ? round2(from + (value - from) * (1 - (1 - t) ** 3)) : value;
+    write(roll.shown);
+    if (t < 1) roll.frame = requestAnimationFrame(step);
+  };
+  roll.shown = from;
+  write(from);
+  roll.frame = requestAnimationFrame(step);
+}
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
@@ -292,6 +317,7 @@ function withUndo(message, change) {
   change();
   const jumped = view !== wasView;
   point.done();
+  gliding = {};
   save();
   render();
   toast(typeof message === 'function' ? message() : message, {
@@ -299,6 +325,7 @@ function withUndo(message, change) {
     run: () => {
       point.back();
       if (jumped) view = wasView;
+      gliding = {};
       save();
       render();
       toast('Undone');
@@ -331,11 +358,101 @@ function downloadFile(file) {
 const canShareFile = (file) => matchMedia('(pointer: coarse)').matches
   && !!navigator.canShare && navigator.canShare({ files: [file] });
 
-// A sheet lets go of its field first, so the phone's keyboard closes before the field is gone.
-function closeDialog(d) {
+/* ---------- sheets ---------- */
+
+const EASE_OUT = 'cubic-bezier(0.16, 0.9, 0.25, 1)';
+const leaving = new Map(); // sheets on their way out, and what ends that
+const shade = document.createElement('div'); // the dimmed page, while it brightens again
+shade.className = 'shade';
+
+function openDialog(d) {
+  // One still on its way out is caught where it is, and comes back from there.
+  const at = leaving.has(d) ? getComputedStyle(d) : null;
+  const from = at && { transform: at.transform, opacity: at.opacity };
+  leaving.get(d)?.();
+  d.showModal();
+  if (from) d.animate([from, {}], { duration: 320, easing: EASE_OUT });
+}
+
+// Closed means closed: the page answers again and the next sheet can open. Only the picture of the
+// sheet is still leaving, at the speed (px per ms) of the finger that pulled it down.
+function closeDialog(d, speed = 0) {
   if (!d.open) return;
+  // It lets go of its field first, so the phone's keyboard closes before the field is gone.
   if (d.contains(document.activeElement)) document.activeElement.blur();
+  if (reducedMotion()) {
+    d.close();
+    return;
+  }
+  const { transform, opacity } = getComputedStyle(d);
+  const scrolled = d.scrollTop;
+  const dim = parseFloat(getComputedStyle(d, '::backdrop').opacity);
+  d.classList.add('is-leaving');
   d.close();
+  d.scrollTop = scrolled;
+  const css = getComputedStyle(d);
+  const to = { transform: css.getPropertyValue('--away'), opacity: css.getPropertyValue('--away-seen') };
+  const rest = d.offsetHeight - new DOMMatrix(transform).m42;
+  const duration = speed > 0 ? Math.min(300, Math.max(140, (2.2 * rest) / speed)) : 300;
+  const out = d.animate([{ transform, opacity }, to], { duration, easing: 'cubic-bezier(0.25, 0.55, 0.4, 1)' });
+  document.body.append(shade);
+  const brighten = shade.animate([{ opacity: dim >= 0 ? dim : 1 }, { opacity: 0 }], { duration, easing: 'ease-out', fill: 'forwards' });
+  brighten.onfinish = () => shade.remove();
+  const gone = () => {
+    out.onfinish = null;
+    out.cancel();
+    leaving.delete(d);
+    d.classList.remove('is-leaving');
+    d.style.transform = '';
+    d.style.removeProperty('--shade');
+  };
+  out.onfinish = gone;
+  leaving.set(d, gone);
+}
+
+// Pull a sheet down by its top to put it away. It follows the finger, and let go too early it goes back up.
+function enablePull(d) {
+  let pull = null;
+  d.addEventListener('pointerdown', (ev) => {
+    const el = ev.target.closest('.crest, .sheet-head, .pad-amount, .pad-hint');
+    // Only a sheet that stands on the bottom edge can go down there.
+    if (!ev.isPrimary || ev.button || !el || innerHeight - d.getBoundingClientRect().bottom > 12) return;
+    pull = { id: ev.pointerId, el, x: ev.clientX, y: ev.clientY, on: false, at: 0, trail: [] };
+  });
+  d.addEventListener('pointermove', (ev) => {
+    if (!pull || ev.pointerId !== pull.id) return;
+    if (!pull.on) {
+      const dy = ev.clientY - pull.y;
+      if (Math.hypot(ev.clientX - pull.x, dy) < 8) return;
+      if (dy < Math.abs(ev.clientX - pull.x)) { pull = null; return; }
+      pull.on = true;
+      try { pull.el.setPointerCapture(ev.pointerId); } catch { /* not supported */ }
+      // Still on its way up, it is caught where it is.
+      pull.y += 8 - new DOMMatrix(getComputedStyle(d).transform).m42;
+      d.getAnimations().forEach((a) => a.finish());
+    }
+    pull.at = Math.max(0, ev.clientY - pull.y);
+    pull.trail = [...pull.trail.slice(-3), [ev.timeStamp, ev.clientY]];
+    d.style.transform = `translateY(${pull.at}px)`;
+    d.style.setProperty('--shade', (1 - pull.at / d.offsetHeight).toFixed(3));
+  });
+  const letGo = (ev) => {
+    if (!pull || ev.pointerId !== pull.id) return;
+    const { on, at, trail } = pull;
+    pull = null;
+    if (!on) return;
+    const [from, to] = [trail[0], trail.at(-1)];
+    const speed = to[0] > from[0] && ev.timeStamp - to[0] < 60 ? (to[1] - from[1]) / (to[0] - from[0]) : 0;
+    if (ev.type === 'pointerup' && speed > -0.2 && (speed > 0.5 || at > d.offsetHeight * 0.35)) {
+      closeDialog(d, Math.max(speed, 0.8));
+      return;
+    }
+    d.style.transform = '';
+    d.style.removeProperty('--shade');
+    if (!reducedMotion()) d.animate([{ transform: `translateY(${at}px)` }, { transform: 'none' }], { duration: 360, easing: EASE_OUT });
+  };
+  d.addEventListener('pointerup', letGo);
+  d.addEventListener('pointercancel', letGo);
 }
 
 // After its keyboard closes, an iPhone can keep the fixed bars where the keyboard had pushed them:
@@ -365,6 +482,8 @@ function settleBars() {
 // the bill below, when marking one paid moves the list up, or a button of the sheet it opened.
 let lastTap = null;
 let finger = false;
+// An iPhone shows the pressed look of a button only on a page that listens for touches.
+document.addEventListener('touchstart', () => {}, { passive: true });
 document.addEventListener('pointerdown', (ev) => { finger = ev.pointerType === 'touch'; }, true);
 document.addEventListener('click', (ev) => {
   if (!ev.detail) return; // from the keyboard
@@ -413,6 +532,7 @@ function showTab(name, { push = true, sub = null } = {}) {
   if (sub) expView = sub;
   const changed = name !== tab;
   tab = name;
+  if (changed) drawRest();
   document.querySelectorAll('.screen').forEach((el) => { el.hidden = el.dataset.screen !== name; });
   $('#brand').textContent = TITLES[name];
   if (changed || !entered.size) enterScreen(name);
@@ -423,6 +543,8 @@ function showTab(name, { push = true, sub = null } = {}) {
   syncExpView();
   syncFab();
   placeLens($('#tabbar'));
+  placeLens($('#ranges'));
+  placeLens($('#spendAs'));
   if (push) {
     const hash = name === 'home' ? '' : name === 'expenses' && expView === 'spending' ? '#spending' : `#${name}`;
     if (location.hash !== hash && !(hash === '' && !location.hash)) history.pushState(null, '', hash || location.pathname + location.search);
@@ -525,6 +647,8 @@ function placeLens(bar, animate = true) {
 window.addEventListener('resize', () => {
   placeLens($('#tabbar'), false);
   placeLens($('.view-seg'), false);
+  placeLens($('#ranges'), false);
+  placeLens($('#spendAs'), false);
 });
 
 function syncFab() {
@@ -714,20 +838,21 @@ function renderUpNext(s) {
     $('#upNext').innerHTML = `<li class="next-empty">${s.items.length ? `Everything for ${esc(monthName(view))} is marked paid.` : 'Add your bills to see what is due next.'}</li>`;
     return;
   }
-  $('#upNext').innerHTML = rows.map(({ e, due, month }) => {
+  const next = rows.map(({ e, due, month }) => {
     const late = !!due && due < today && view === nowMonth() && !OPTIONAL.includes(e.type);
     const soon = late ? '' : soonText(due, today, OPTIONAL.includes(e.type));
     const kind = soon
       || (e.type === 'bnpl' ? `Pay later, ${bnplRemaining(e, billMonth(state, e, month))} left` : TYPES[e.type].label);
     return `
-      <li>
+      <li data-id="${esc(e.id)}" data-month="${esc(month)}">
         <button class="next-row${late ? ' is-late' : ''}" type="button" data-next="${esc(e.id)}" aria-label="${esc(`${e.name}, ${fmt(e.payment)}, ${due ? `due ${shortDate(due)}` : 'no due day'}${late ? ', late' : ''}`)}">
           ${whenHTML(due)}
           <span class="row-text"><span class="row-title">${esc(e.name)}</span><span class="row-sub${late ? ' flag' : soon ? ' soon' : ''}">${late ? 'Late' : esc(kind)}</span></span>
           <span class="row-value">${esc(fmt(e.payment))}</span>
         </button>
       </li>`;
-  }).join('');
+  });
+  glideRows($('#upNext'), () => { $('#upNext').innerHTML = next.join(''); });
 }
 
 // The date that opens a row: "Dec 21", or "Any day" when it has none.
@@ -841,6 +966,7 @@ function renderChartArea() {
   const range = state.settings.chartRange || '1M';
   renderRidge($('#chart'), series, chartHandlers);
   document.querySelectorAll('#ranges button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.range === range)));
+  placeLens($('#ranges'));
 }
 
 /* ---------- render ---------- */
@@ -852,6 +978,15 @@ function followNow() {
   if (now === seenNow || document.querySelector('dialog[open]')) return;
   if (view === seenNow) view = now;
   seenNow = now;
+}
+
+let rest = []; // what the hidden screens still have to draw, as [name, function]
+let restDue = 0;
+function drawRest() {
+  clearTimeout(restDue);
+  const parts = rest;
+  rest = [];
+  for (const [name, fn] of parts) safely(name, fn);
 }
 
 function render() {
@@ -873,39 +1008,49 @@ function render() {
 
   safely('chart', renderChartArea);
 
-  $('#budgetValue').textContent = statMoney(s.budget.amount);
+  const stat = (sel, value) => rollTo($(sel), value, (n) => { $(sel).textContent = statMoney(n); });
+  stat('#budgetValue', s.budget.amount);
   $('#budgetFrom').textContent = budgetNote(s);
 
   const planned = state.categories.reduce((t, c) => t + (c.limit > 0 ? c.limit : 0), 0);
-  $('#spentValue').textContent = statMoney(s.spent);
+  stat('#spentValue', s.spent);
   $('#spentSub').textContent = planned > 0
     ? `of ${Number.isInteger(planned) ? fmtWhole(planned) : statMoney(planned)}`
     : s.purchases.length ? `${s.purchases.length} purchase${s.purchases.length === 1 ? '' : 's'}` : 'Nothing logged';
-  $('#dueValue').textContent = statMoney(s.due);
+  stat('#dueValue', s.due);
   const unpaid = s.items.filter((e) => !s.paidMap[e.id]).length;
   $('#paidValue').textContent = s.items.length ? (unpaid ? `${unpaid} bill${unpaid === 1 ? '' : 's'}` : 'All paid') : 'No bills';
   $('#countValue').textContent = s.items.length ? String(s.items.length) : '';
 
-  safely('payday card', renderPaydayCard);
-  safely('pay question', renderPayAsk);
-  safely('leftover card', renderLeftoverCard);
-  safely('hours', renderHoursHome);
+  // The open screen is drawn now. The hidden ones wait until its motion is over, or until one is opened.
+  clearTimeout(restDue);
+  rest = [];
+  const on = (screens, name, fn) => {
+    if (!window.fundsReady || screens.includes(tab)) safely(name, fn);
+    else rest.push([name, fn]);
+  };
+  on('home', 'payday card', renderPaydayCard);
+  on('home', 'pay question', renderPayAsk);
+  on('home', 'leftover card', renderLeftoverCard);
+  on('home', 'hours', renderHoursHome);
   if (hoursDialog.open) safely('time card', renderHoursSheet);
   if (budgetDialog.open) safely('budget', renderBudgetSheet);
   if (expenseDialog.open) safely('statement', renderStatement);
-  safely('up next', () => renderUpNext(s));
-  safely('forecast', renderForecast);
-  safely('recommendations', renderRecs);
-  safely('bills', () => renderList(s));
-  safely('spending', () => renderSpending(s));
-  safely('plan', renderPlan);
-  safely('paychecks', renderPaychecks);
-  safely('goals', renderGoals);
-  safely('net worth', renderWorth);
-  safely('spending pie', renderPieChart);
-  safely('trends', renderTrends);
-  safely('breakdown', () => renderBreakdown(s));
-  safely('settings', renderSettings);
+  on('home', 'up next', () => renderUpNext(s));
+  on('insights', 'forecast', renderForecast);
+  on('home insights', 'recommendations', renderRecs);
+  on('expenses', 'bills', () => renderList(s));
+  on('expenses', 'spending', () => renderSpending(s));
+  on('insights', 'plan', renderPlan);
+  on('insights', 'paychecks', renderPaychecks);
+  on('insights', 'goals', renderGoals);
+  on('insights', 'net worth', renderWorth);
+  on('insights', 'spending pie', renderPieChart);
+  on('insights', 'trends', renderTrends);
+  on('insights', 'breakdown', () => renderBreakdown(s));
+  on('settings', 'settings', renderSettings);
+  if (rest.length) restDue = setTimeout(drawRest, 700);
+  gliding = null;
   if (window.fundsReady) enterScreen(null);
   skySoon();
 }
@@ -993,14 +1138,16 @@ function renderRecs() {
   tips = new Map(recs.map((r) => [r.id, r]));
   // The forecast at the top of Insights already says it, so its tip only shows on Home.
   const listed = recs.filter((r) => !r.id.startsWith('forecast:'));
-  $('#recs').innerHTML = listed.map(recHTML).join('')
-    || '<li class="rec-empty">Nothing needs your attention right now.</li>';
+  glideRows($('#recs'), () => {
+    $('#recs').innerHTML = listed.map(recHTML).join('')
+      || '<li class="rec-empty">Nothing needs your attention right now.</li>';
+  });
   const hiddenNow = all.length - recs.length;
   $('#recsHidden').hidden = !hiddenNow;
   $('#recsHidden').textContent = `Show ${hiddenNow} hidden`;
   // Home shows the most urgent three; the rest are in Insights.
   $('#homeRecsSection').hidden = !recs.length;
-  $('#homeRecs').innerHTML = recs.slice(0, 3).map(recHTML).join('');
+  glideRows($('#homeRecs'), () => { $('#homeRecs').innerHTML = recs.slice(0, 3).map(recHTML).join(''); });
   const more = $('#homeRecsMore');
   more.hidden = recs.length <= 3;
   more.textContent = `See all ${recs.length} in Insights`;
@@ -1176,6 +1323,19 @@ function rowHTML({ id, cls = '', when = '', left = '', name, meta, amount, swipe
       </li>`;
 }
 
+// The sort menu is as wide as the words it shows, so its arrow stands beside them.
+let fitted = null;
+function fitSort() {
+  const el = $('#sortSelect');
+  if (fitted === el.value) return;
+  fitted = el.value;
+  const css = getComputedStyle(el);
+  const ink = document.createElement('canvas').getContext('2d');
+  ink.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+  el.style.width = `${Math.ceil(ink.measureText(el.selectedOptions[0].text).width) + 50}px`;
+}
+document.fonts?.ready.then(() => { fitted = null; fitSort(); });
+
 function renderList(s) {
   const { sort, paidLast } = state.settings;
   const ordered = sortExpenses(s.items, sort, s.paidMap, paidLast, budgetStartDay(state));
@@ -1188,6 +1348,7 @@ function renderList(s) {
   $('#swipeHint').hidden = s.items.length + crossing.length === 0 || swipedOnce();
   $('#listTools').hidden = total < 2;
   $('#sortSelect').value = SORTS[sort] ? sort : 'due';
+  fitSort();
   $('#paidLastBtn').setAttribute('aria-pressed', String(!!paidLast));
 
   const now = nowMonth();
@@ -1229,7 +1390,8 @@ function renderList(s) {
   ahead.unshift(...crossing.filter((x) => x.month < view).map(crossRow));
 
   // By due date, the bills stand along the path to payday, as far apart as the days between them.
-  const onPath = own.length > 0 && $('#sortSelect').value === 'due';
+  // With no bills yet, the path is still there, all the way to the sunrise.
+  const onPath = (own.length > 0 || !total) && $('#sortSelect').value === 'due';
   $('#list').classList.toggle('is-path', onPath);
   const counted = onPath ? pathRows(ahead, billRow, today) : ahead.map((x) => billRow(x));
   if (onPath && behind.length) counted.push(`<li class="list-head">${behind.length === 1 ? '1 bill' : `${behind.length} bills`} paid, ${esc(fmt(s.paid))}</li>`);
@@ -1269,7 +1431,7 @@ function renderList(s) {
 
   // What the bills still take.
   $('#owed').hidden = !s.items.length;
-  setBig($('#owedBig'), fmt(s.due));
+  rollTo($('#owedBig'), s.due, (left) => setBig($('#owedBig'), fmt(left)));
   const n = own.filter((x) => !x.isPaid).length;
   const until = startsOnPayday(state) ? 'payday' : monthName(addMonths(view, 1));
   $('#owedSub').textContent = n
@@ -1309,26 +1471,28 @@ function pathRows(rows, billRow, today) {
   return out;
 }
 
-// After a bill is marked, its light flares, and every row that changed place glides there.
-let glideFrom = null;
+// After a change someone made, every row that has a new place glides there, and a new row comes in.
+// `gliding` is set for that one render: {}, or { flare: id } for a bill that was marked, whose light flares.
+let gliding = null;
+// Under a sheet that is still leaving, the change waits a moment, so that it is seen.
+const onceSeen = () => ({ delay: leaving.size ? 160 : 0, fill: 'backwards' });
 function glideRows(list, change) {
-  const id = glideFrom;
-  glideFrom = null;
-  if (!id || reducedMotion() || !list.offsetWidth) {
+  if (!gliding || reducedMotion() || list.closest('[hidden]')) {
     change();
     return;
   }
   // A bill can stand here twice, for two budget months.
-  const key = (li) => `${li.dataset.id || li.classList[0]}|${li.dataset.month || ''}`;
-  const rows = () => [...list.querySelectorAll('.item, .tonight, .list-head')];
+  const key = (li) => `${li.dataset.id || li.dataset.tip || li.classList[0]}|${li.dataset.month || ''}`;
+  const rows = () => [...list.children].filter((li) => !li.matches('.horizon'));
   const tops = () => new Map(rows().map((li) => [key(li), li.getBoundingClientRect().top]));
   const was = tops();
   change();
   const is = tops();
   for (const li of rows()) {
     const dy = was.get(key(li)) - is.get(key(li));
-    if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 640, easing: 'cubic-bezier(.16, .9, .25, 1)' });
-    if (li.dataset.id === id) li.classList.add('is-flaring');
+    if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 640, easing: EASE_OUT, ...onceSeen() });
+    else if (Number.isNaN(dy)) li.animate([{ transform: 'translateY(-14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'ease-out', ...onceSeen() });
+    if (gliding.flare && li.dataset.id === gliding.flare) li.classList.add('is-flaring');
   }
 }
 
@@ -1374,7 +1538,7 @@ function togglePaid(id, month = view) {
   } else {
     balance = markPaid(e, month);
   }
-  glideFrom = id;
+  gliding = { flare: id };
   point.done();
   save();
   render();
@@ -1385,6 +1549,7 @@ function togglePaid(id, month = view) {
     label: 'Undo',
     run: () => {
       point.back();
+      gliding = {};
       save();
       render();
     },
@@ -1416,6 +1581,7 @@ $('#list').addEventListener('click', (ev) => {
   if (!btn) return;
   if (btn.dataset.action === 'toggle-yearly') {
     showYearly = !showYearly;
+    gliding = {};
     render();
     return;
   }
@@ -1499,7 +1665,7 @@ function openType(type) {
     }),
     ...upcoming.map((e) => rowHTML({ id: e.id, cls: 'is-upcoming', when: renewalText(e), name: e.name, meta: '<span>Renews yearly</span>', amount: fmt(e.payment) })),
   ].join('');
-  typeDialog.showModal();
+  openDialog(typeDialog);
 }
 
 $('#breakdown').addEventListener('click', (ev) => {
@@ -1519,14 +1685,17 @@ $('#typeList').addEventListener('click', (ev) => {
 const catOf = (id) => state.categories.find((c) => c.id === id);
 const catName = (id) => (catOf(id) || catOf('other') || state.categories[state.categories.length - 1] || { name: 'Other' }).name;
 
+let barWas = new Map(); // how wide each category's bar is, in percent
 function renderSpending(s) {
   const cats = categorySummary(state, view);
   const planned = cats.reduce((t, c) => t + (c.limit > 0 ? c.limit : 0), 0);
   $('#spendTotal').innerHTML = `<strong>${esc(fmt(s.spent))}</strong> spent in ${esc(monthName(view))}${planned > 0 ? ` of ${esc(fmt(planned))} planned` : ''}`;
   const maxSpent = Math.max(1, ...cats.map((c) => c.spent));
+  const wide = new Map();
   $('#catList').innerHTML = cats.map((c) => {
     const over = c.limit > 0 && c.spent > c.limit;
     const width = c.limit > 0 ? Math.min(100, (c.spent / c.limit) * 100) : (c.spent / maxSpent) * 100;
+    wide.set(c.id, width);
     const amount = c.limit > 0 ? `${fmt(c.spent)} of ${fmt(c.limit)}` : fmt(c.spent);
     // Over its limit, the words say by how much; the usual "x of y" moves under the bar.
     const shown = over ? `${fmt(round2(c.spent - c.limit))} over` : amount;
@@ -1539,7 +1708,15 @@ function renderSpending(s) {
         </button>
       </li>`;
   }).join('');
-  $('#buyList').innerHTML = s.purchases.map(buyRow).join('');
+  // A bar grows or shrinks from where it was, when it can be seen.
+  if (!reducedMotion() && !$('#catList').closest('[hidden]')) {
+    for (const row of $('#catList').querySelectorAll('[data-cat]')) {
+      const [from, to] = [barWas.get(row.dataset.cat), wide.get(row.dataset.cat)];
+      if (from != null && to && from !== to) row.querySelector('.brk-bar span').animate([{ transform: `scaleX(${from / to})` }, { transform: 'none' }], { duration: 640, easing: EASE_OUT, ...onceSeen() });
+    }
+  }
+  barWas = wide;
+  glideRows($('#buyList'), () => { $('#buyList').innerHTML = s.purchases.map(buyRow).join(''); });
   $('#buyEmpty').hidden = s.purchases.length > 0;
   $('#buyEmpty').textContent = `No purchases logged in ${monthName(view)} yet. Tap Log to add one.`;
 }
@@ -1603,7 +1780,7 @@ function openCategory(id = null, suggest = null) {
     amount: fmt(p.amount),
     label: `Edit purchase: ${p.note || c.name}`,
   })).join('');
-  catDialog.showModal();
+  openDialog(catDialog);
 }
 
 catForm.addEventListener('submit', (ev) => {
@@ -1629,6 +1806,7 @@ catForm.addEventListener('submit', (ev) => {
   }
   save();
   closeDialog(catDialog);
+  gliding = {};
   render();
   toast(editingCat ? 'Category saved' : `Added ${name}`);
 });
@@ -1954,7 +2132,7 @@ function openPad(kind, opts = {}) {
   }
   updatePad();
   syncBuyDate();
-  padDialog.showModal();
+  openDialog(padDialog);
 }
 
 $('#padCats').addEventListener('click', (ev) => {
@@ -2237,7 +2415,7 @@ function openExpense(id = null) {
     ? 'Turn off to skip this month. The remaining payments move back one month.'
     : 'Turn off if the first payment is due next month.';
   syncTypeFields();
-  expenseDialog.showModal();
+  openDialog(expenseDialog);
   if (!e && matchMedia('(pointer: fine)').matches) f.name.focus();
 }
 
@@ -2407,6 +2585,7 @@ expenseForm.addEventListener('submit', (ev) => {
   }
   save();
   closeDialog(expenseDialog);
+  gliding = {};
   render();
   toast(existing ? 'Saved' : `Added ${e.name}`);
 });
@@ -2550,7 +2729,7 @@ function openLeftover(m) {
   if (monthDiff(m, nowMonth()) <= 0) return;
   leftoverMonth = m;
   renderLeftover();
-  if (!leftoverDialog.open) leftoverDialog.showModal();
+  if (!leftoverDialog.open) openDialog(leftoverDialog);
 }
 
 // Take back a goal transfer made with a month's leftover.
@@ -2708,7 +2887,7 @@ function openBudget() {
   $('#budgetError').textContent = '';
   budgetForm.elements.budget.value = monthSummary(state, view).budget.base || '';
   renderBudgetSheet();
-  budgetDialog.showModal();
+  openDialog(budgetDialog);
 }
 
 $('#adjList').addEventListener('click', (ev) => {
@@ -3048,6 +3227,7 @@ function showSlice(id) {
   $('#ridges').hidden = !byDay;
   $('#pieBody').hidden = byDay;
   document.querySelectorAll('#spendAs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.as === spendAs)));
+  placeLens($('#spendAs'));
   for (const box of [$('#ridges'), $('#pieBody')]) {
     box.classList.toggle('has-pick', !!r);
     for (const el of box.querySelectorAll('[data-slice]')) {
@@ -3236,7 +3416,7 @@ function openPay() {
   f.ask.checked = s ? !!s.ask : true;
   $('#payClear').hidden = !s;
   syncPayFields();
-  payDialog.showModal();
+  openDialog(payDialog);
 }
 
 payForm.addEventListener('change', syncPayFields);
@@ -3400,7 +3580,7 @@ function openHours(date) {
   }
   sheetCard = timeCard(state.work, date || todayISO());
   renderHoursSheet();
-  if (!hoursDialog.open) hoursDialog.showModal();
+  if (!hoursDialog.open) openDialog(hoursDialog);
 }
 
 // The Hours and pay screen: a time card's payday, what it comes to, and its calendar.
@@ -3522,7 +3702,7 @@ function openWork() {
   f.tax.value = w && w.tax != null ? w.tax : '';
   $('#workOff').hidden = !w;
   syncWorkHints();
-  workDialog.showModal();
+  openDialog(workDialog);
 }
 
 workForm.addEventListener('input', syncWorkHints);
@@ -3604,7 +3784,7 @@ function openGoal(id = null) {
   f.saved.value = g?.saved ?? '';
   $('#goalDelete').hidden = !g;
   syncGoalFields();
-  goalDialog.showModal();
+  openDialog(goalDialog);
 }
 
 goalForm.addEventListener('change', (ev) => { if (ev.target.name === 'savingsId') syncGoalFields(); });
@@ -3781,7 +3961,7 @@ function openCalendar() {
     : '<li class="empty-row muted small">No upcoming payments yet. Add bills with a due day first.</li>';
 
   $('#calShare').hidden = !canShareFile(new File([''], 'test.ics', { type: 'text/calendar' }));
-  calendarDialog.showModal();
+  openDialog(calendarDialog);
 }
 
 function makeCalendarFile() {
@@ -3851,7 +4031,7 @@ function openImportConfirm(data, source) {
   // Nothing may lie under this sheet, or it would still cover the tabs afterwards.
   document.querySelectorAll('dialog[open]').forEach(closeDialog);
   $('#importSummary').textContent = `${source} ${bits.join(', ')}${budget ? `, and a ${hidden ? '••••' : moneyFormatter(next.settings.currency)(budget)} monthly budget` : ''}. Bringing it in replaces what is on this device. You can undo right after.`;
-  importDialog.showModal();
+  openDialog(importDialog);
 }
 
 $('#importConfirm').addEventListener('click', () => {
@@ -3967,7 +4147,7 @@ async function openSend() {
       'Using Funds installed on an iPhone home screen? Camera links open in Safari, so copy the text code instead and paste it in the installed app under Settings, Receive.',
     ];
   $('#qrHelp').innerHTML = steps.map((s) => `<li>${esc(s)}</li>`).join('');
-  sendDialog.showModal();
+  openDialog(sendDialog);
 }
 
 $('#qrPrev').addEventListener('click', () => { if (sendIndex > 0) { sendIndex -= 1; showSendPart(); } });
@@ -4068,7 +4248,7 @@ async function handleIncoming(text, { fromScanner = false } = {}) {
   if (!collected.payload) {
     saveIncoming(collected);
     $('#receiveStatus').textContent = `Got ${collected.have} of ${collected.count} codes. Scan the next one.`;
-    if (!receiveDialog.open) receiveDialog.showModal();
+    if (!receiveDialog.open) openDialog(receiveDialog);
     return;
   }
   saveIncoming(null);
@@ -4080,7 +4260,7 @@ async function handleIncoming(text, { fromScanner = false } = {}) {
     openImportConfirm(data, 'Your other device sent');
   } catch {
     $('#receiveError').textContent = 'That code could not be read. Make a new one on the other device and try again.';
-    if (!receiveDialog.open) receiveDialog.showModal();
+    if (!receiveDialog.open) openDialog(receiveDialog);
   }
 }
 
@@ -4088,7 +4268,7 @@ async function openReceive() {
   $('#pasteCode').value = '';
   $('#receiveError').textContent = '';
   const partial = loadIncoming();
-  receiveDialog.showModal();
+  openDialog(receiveDialog);
   const scanning = await startScanner();
   $('#receiveStatus').textContent = partial
     ? `Got ${partial.have} of ${partial.count} codes. Scan the next one.`
@@ -4202,6 +4382,13 @@ watchWidth($('#worthChart'), () => { if (worthSeries) renderWorth(); });
 for (const d of [expenseDialog, budgetDialog, leftoverDialog, padDialog, catDialog, calendarDialog, typeDialog, goalDialog, payDialog, workDialog, hoursDialog, sendDialog, receiveDialog, importDialog]) {
   d.addEventListener('click', (ev) => {
     if (ev.target === d || ev.target.closest('[data-close]')) closeDialog(d);
+  });
+  enablePull(d);
+  // Escape puts it away like the close button does.
+  d.addEventListener('cancel', (ev) => {
+    if (ev.target !== d) return;
+    ev.preventDefault();
+    closeDialog(d);
   });
   // A toast showing in a sheet that closes moves back out, so its Undo stays in reach.
   d.addEventListener('close', () => {

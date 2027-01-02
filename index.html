@@ -25,7 +25,7 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preload" href="fonts/ysabeau-office.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=26">
+  <link rel="stylesheet" href="styles.css?v=27">
   <script>
     // Safety net: if the app does not start (for example a half-updated cache after an update),
     // show a message with a button that clears the saved app files and reloads. Budget data is kept.
@@ -61,7 +61,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=26"></script>
+  <script type="module" src="app.js?v=27"></script>
 </head>
 <body>
   <!-- The night behind every screen. app.js sets its kind, its height and the hour. -->
@@ -139,6 +139,7 @@
           <p class="sr-only" id="chartHelp">Use the left and right arrow keys to read values on the chart.</p>
           <p class="sr-only" id="scrubReadout" aria-live="polite"></p>
           <div class="ranges" id="ranges" role="group" aria-label="Chart range">
+            <span class="lens" aria-hidden="true"></span>
             <button type="button" data-range="1M" aria-label="This month, day by day">1M</button>
             <button type="button" data-range="3M" aria-label="Next 3 months">3M</button>
             <button type="button" data-range="6M" aria-label="Next 6 months">6M</button>
@@ -250,11 +251,11 @@
             </label>
             <button class="toggle-chip" id="paidLastBtn" type="button" aria-pressed="true">Paid last</button>
           </div>
-          <ul class="list" id="list"></ul>
           <div class="empty" id="empty" hidden>
             <p>No bills for this month yet.</p>
             <p class="muted">Add credit cards, Affirm, Klarna or Afterpay plans, loans, rent, bills, subscriptions, savings and Roth IRA contributions.</p>
           </div>
+          <ul class="list" id="list"></ul>
           <p class="hint" id="swipeHint">Swipe a bill right to mark it paid, or left to edit or remove it.</p>
         </section>
 
@@ -295,6 +296,7 @@
           <ul class="pie-list" id="pieList"></ul>
         </div>
         <div class="ranges" id="spendAs" role="group" aria-label="Show spending as">
+          <span class="lens" aria-hidden="true"></span>
           <button type="button" data-as="days">By day</button>
           <button type="button" data-as="pie">Pie</button>
         </div>
