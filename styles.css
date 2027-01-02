@@ -634,13 +634,15 @@ main {
 #list { position: relative; isolation: isolate; }
 .check { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .list .run { position: absolute; z-index: -1; left: 80px; top: 0; width: 0; height: 0; margin: 0; pointer-events: none; }
+.run :is(i, b) { will-change: transform; }
 .run i { position: absolute; left: -1px; top: 0; width: 2px; height: 100px; background: #41606e; transform-origin: 50% 0; }
 .list:not(.is-path) .run i { visibility: hidden; }
-.run b { position: absolute; left: -40px; top: -40px; width: 80px; height: 80px; border-radius: 50%; background: radial-gradient(circle, #fff8e6 7%, rgb(255 227 173 / 0.85) 15%, rgb(255 194 126 / 0.32) 40%, rgb(255 178 107 / 0) 70%); animation: light 0.25s var(--out); }
+.run b { position: absolute; left: -40px; top: -40px; width: 80px; height: 80px; border-radius: 50%; background: radial-gradient(circle, #fff8e6 7%, rgb(255 227 173 / 0.85) 15%, rgb(255 194 126 / 0.32) 40%, rgb(255 178 107 / 0) 70%); animation: glow 0.25s var(--out); }
+@keyframes glow { from { scale: 0.2; opacity: 0; } }
 .item.is-out .check span { border-color: #5d7682; background: #0b1a23; box-shadow: none; color: var(--muted); animation: flare 0.6s ease-out; }
-.is-running .item :is(.when, .item-name, .item-meta, .item-meta *, .amt-pill) { transition: color 0.25s; }
+#list .item :is(.when, .item-name, .item-meta, .item-meta *, .amt-pill) { transition: color 0.25s; }
 .item.is-out :is(.when, .item-name, .item-meta, .item-meta *, .amt-pill) { color: var(--muted); }
-.is-running, .is-running * { cursor: grabbing !important; }
+@media (pointer: fine) { .is-running * { cursor: grabbing; } }
 .is-flaring .check span { animation: flare 0.9s ease-out; }
 @keyframes flare { 25% { transform: scale(1.5); border-color: #fff; background: #ffd9a6; box-shadow: 0 0 34px 8px rgb(255 214 150 / 0.8); } }
 

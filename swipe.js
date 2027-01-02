@@ -153,14 +153,27 @@ const NEAR = 18; // px around the light it started on, where nothing is taken ye
  *
  * `lights()` gives the rows with a light to take, top to bottom. `show(rows)` is told which ones are
  * taken at the moment, and gets null when the run ends without any. `take(rows)` gets the ones the
- * finger let go with. Returns a function that calls a run off.
+ * finger let go with. Returns `callOff()`, `inSight()` for the lights on the screen, and `nudge()`,
+ * which shows a light on its way from the first of those to the next.
  */
 export function enableRun(list, { lights, show, take }) {
   let wait = null; // a finger resting on a light: { li, x, y, timer }
   let run = null;
   let frame = 0;
   let mutedUntil = 0;
+  let shown = null; // the light of a nudge
   const middle = (li) => { const b = li.querySelector('.check').getBoundingClientRect(); return b.top + b.height / 2; };
+
+  function addTrail() {
+    shown?.remove();
+    shown = null;
+    const trail = document.createElement('li');
+    trail.className = 'run';
+    trail.setAttribute('aria-hidden', 'true');
+    trail.innerHTML = '<i></i><b></b>';
+    list.append(trail);
+    return trail;
+  }
 
   function hold({ li, y }) {
     stopWaiting();
@@ -169,13 +182,10 @@ export function enableRun(list, { lights, show, take }) {
     if (start < 0) return;
     const home = list.getBoundingClientRect().top;
     const mids = rows.map((row) => middle(row) - home);
-    const trail = document.createElement('li');
-    trail.className = 'run';
-    trail.setAttribute('aria-hidden', 'true');
-    trail.innerHTML = '<i></i><b></b>';
-    list.append(trail);
+    const trail = addTrail();
+    trail.lastElementChild.style.translate = `0 ${mids[start]}px`;
     run = { rows, mids, start, trail, y, grab: y - home - mids[start], taken: [], moved: false };
-    document.documentElement.classList.add('is-running');
+    list.classList.add('is-running');
     frame = requestAnimationFrame(follow);
   }
 
@@ -197,26 +207,43 @@ export function enableRun(list, { lights, show, take }) {
     const { mids, start, trail, taken } = run;
     const from = mids[start];
     const head = Math.max(mids[0] - 34, Math.min(Math.max(mids.at(-1), from + 34), at));
-    trail.lastElementChild.style.transform = `translateY(${head}px)`;
+    trail.lastElementChild.style.translate = `0 ${head}px`;
     trail.firstElementChild.style.transform = `translateY(${from}px) scaleY(${(head - from) / 100})`;
     const now = passed(at);
     if (Math.abs(at - from) > NEAR) run.moved = true;
     if (run.moved && (!run.said || now.length !== taken.length || now[0] !== taken[0])) {
       run.said = true;
       run.taken = now;
-      for (const row of run.rows) row.classList.toggle('is-out', now.includes(row));
+      for (const row of taken) if (!now.includes(row)) row.classList.remove('is-out');
+      for (const row of now) if (!taken.includes(row)) row.classList.add('is-out');
       show(now);
     }
     frame = requestAnimationFrame(follow);
   }
 
+  // The middles of the lights that nothing covers, a message above the tab bar included.
+  const inSight = () => lights().map(middle).filter((y) => y > 90 && y < innerHeight - 190);
+
+  function nudge() {
+    const home = list.getBoundingClientRect().top;
+    const [from, to] = inSight();
+    if (!to || run || wait) return;
+    shown = addTrail();
+    const trail = shown;
+    const at = (y, opacity, offset) => ({ translate: `0 ${y - home}px`, opacity, offset });
+    trail.lastElementChild.animate([at(from, 0, 0), at(from, 1, 0.15), at(to, 1, 0.5), at(from, 1, 0.85), at(from, 0, 1)], { duration: 1900, easing: 'linear', fill: 'both' })
+      .onfinish = () => trail.remove();
+  }
+
   function letGo(keep) {
     stopWaiting();
+    shown?.remove();
+    shown = null;
     if (!run) return;
     cancelAnimationFrame(frame);
-    const { rows, taken, trail, moved } = run;
+    const { taken, trail, moved } = run;
     run = null;
-    document.documentElement.classList.remove('is-running');
+    list.classList.remove('is-running');
     trail.remove();
     // A finger that only rested is a tap like any other.
     if (!moved) return;
@@ -225,7 +252,7 @@ export function enableRun(list, { lights, show, take }) {
       take(taken);
       return;
     }
-    for (const row of rows) row.classList.remove('is-out');
+    for (const row of taken) row.classList.remove('is-out');
     show(null);
   }
 
@@ -286,5 +313,5 @@ export function enableRun(list, { lights, show, take }) {
     ev.preventDefault();
   }, true);
   around.addEventListener('contextmenu', (ev) => { if (run || wait) ev.preventDefault(); });
-  return () => letGo(false);
+  return { callOff: () => letGo(false), inSight, nudge };
 }

@@ -17,7 +17,7 @@
   <img src="docs/screenshots/home.png" width="190" alt="Home screen under a night sky: $600.36 left until payday on Apr 4, $37 a day for 16 days, a ridge that steps down with each bill toward a glowing horizon, Budget, Spent and Still due, and the next bills">
   <img src="docs/screenshots/payday.png" width="190" alt="Just after payday, under a dark sky, Funds asks How much did you get paid on Mar 5, with Enter amount and Same, $2,700 buttons">
   <img src="docs/screenshots/bills.png" width="190" alt="Bills on a path that starts today, $1,288.50 still due: Car insurance on Mar 21, Blue card on Mar 24, Desk chair on Mar 26 and Student loan on Mar 28, each with a glowing light">
-  <img src="docs/screenshots/log-purchase.png" width="190" alt="Log a purchase sheet with a ridge for its top edge and a large keypad: $18.50 for Dining leaves $36 a day until payday">
+  <img src="docs/screenshots/log-purchase.png" width="190" alt="Log a purchase sheet with a ridge for its top edge, a large keypad and a tile for each category with what it has left: $18.50 leaves $38 a day until payday">
   <img src="docs/screenshots/card-statement.png" width="190" alt="Blue card statement of $500.00 with $300.00 being paid: $200.00 rolls over, about $3.67 in interest next month at 22% APR, above a large keypad">
   <img src="docs/screenshots/debt-free-plan.png" width="190" alt="Debt-free plan showing Debt-free by May 2033 with a payoff chart and the order the two debts are paid off">
   <img src="docs/screenshots/net-worth.png" width="190" alt="Net worth of $6,380.00, up $720.00 since February, with a line chart that turns dashed for the months ahead and rows for savings, Roth IRA, credit cards, loans and pay later">

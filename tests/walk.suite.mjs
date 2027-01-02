@@ -8,6 +8,11 @@ const walking = (t) => t.page.evaluate(() => document.documentElement.matches('.
 const still = (t) => t.page.waitForFunction(() => !document.documentElement.matches('.is-walking') && !document.querySelector('.ridge-walk, .is-walked'));
 const hour = (t) => t.page.$eval('#sky', (e) => Number(getComputedStyle(e).getPropertyValue('--p')));
 const numberY = async (t) => { const b = await t.page.locator('#remaining').boundingBox(); return b.y + b.height / 2; };
+const told = (t) => t.page.evaluate(() => document.querySelector('#toast').matches('.show'));
+const tells = async (t) => {
+  await t.page.waitForFunction(() => document.querySelector('#toast').matches('.show'), null, { timeout: 6000 });
+  await t.see('#toastText', 'Pull the number sideways to walk to the next month');
+};
 
 export default {
   async 'pulling the number walks to the next month and back'(t) {
@@ -194,5 +199,53 @@ export default {
     await t.see('#remaining', '$840.00');
     const [w, drawn] = await t.page.$eval('#chart svg', (s) => [s.getBoundingClientRect().width, s.viewBox.baseVal.width]);
     t.ok(Math.abs(w - drawn) < 1, `the land should fit the new screen, got ${drawn} for ${w}`);
+  },
+
+  async 'the walk shows itself once, when nothing else is going on'(t) {
+    const moves = () => t.page.evaluate(() => new Promise((done) => {
+      const seen = new Set();
+      const until = performance.now() + 2200;
+      const look = () => { seen.add(document.querySelector('.walk-land')?.style.transform); if (performance.now() < until) requestAnimationFrame(look); else done([seen.size, document.querySelector('#remaining').textContent]); };
+      look();
+    }));
+    await t.open(seed(), { hints: true });
+    await t.page.waitForTimeout(1500);
+    t.ok(!await told(t), 'it should not come right away');
+    // Whoever is busy is left alone: a finger that rests on the graph, and a sheet.
+    const reader = await finger(t);
+    const graph = await t.page.locator('#chart').boundingBox();
+    await reader.down(150, graph.y + 120); await reader.move(200, graph.y + 120);
+    await t.page.waitForTimeout(3000);
+    t.ok(!await told(t) && !await walking(t), 'it should not come under a finger');
+    await reader.up();
+    await t.click('#addFab');
+    await t.page.waitForTimeout(3000);
+    t.ok(!await told(t), 'it should not come over a sheet');
+    await t.click('#padDialog [data-close]');
+    await tells(t);
+    const [frames, number] = await moves();
+    t.ok(frames > 10 && number === '$840.00', `the land should lean over and the number stay, got ${frames} places and ${number}`);
+    await still(t);
+    await t.see(month, 'Mar 2031');
+    await t.page.reload();
+    await t.page.waitForTimeout(3600);
+    t.ok(!await told(t), 'it should come only once');
+  },
+
+  async 'the walk does not show itself to whoever knows it, or without a budget'(t) {
+    await t.open(seed(), { hints: true });
+    const [f, y] = [await finger(t), await numberY(t)];
+    await f.down(340, y); await f.move(90, y); await f.up();
+    await still(t);
+    await t.page.waitForTimeout(3600);
+    t.ok(!await told(t), 'it should not come after it was used');
+    // Only words with Reduce Motion, and nothing in an app without a budget.
+    await t.page.emulateMedia({ reducedMotion: 'reduce' });
+    await t.open(seed(), { hints: true });
+    await tells(t);
+    t.ok(!await walking(t) && !await t.page.$('.ridge-walk'), 'nothing should move');
+    await t.open(null, { hints: true });
+    await t.page.waitForTimeout(3600);
+    t.ok(!await told(t), 'an empty app asks for the budget first');
   },
 };

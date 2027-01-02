@@ -21,7 +21,7 @@ const lights = async (t) => {
     return { id: li.dataset.id, month: li.dataset.month, amount: Number(li.querySelector('.amt-pill').textContent.replace(/[$,]/g, '')), x: b.x + b.width / 2, y: b.y + b.height / 2 };
   }));
 };
-const clean = (t) => t.page.waitForFunction(() => !document.querySelector('.run, .is-out') && !document.documentElement.matches('.is-running'));
+const clean = (t) => t.page.waitForFunction(() => !document.querySelector('.run, .is-out, .is-running'));
 const same = (a, b) => { const sorted = (x) => JSON.stringify(x, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v)); return sorted(JSON.parse(a)) === sorted(JSON.parse(b)); };
 
 export default {
@@ -179,5 +179,30 @@ export default {
     const one = JSON.parse(await stored(t)).paid;
     const list = (paid) => Object.entries(paid).flatMap(([m, map]) => Object.keys(map).map((id) => `${m} ${id}`)).sort().join();
     t.ok(list(run) === list(one) && list(run).split(',').length === all.length, `both ways should pay the same, got ${list(run)} and ${list(one)}`);
+  },
+
+  async 'the run shows itself once, and pays nothing'(t) {
+    await t.open(lit(), { hash: '#expenses', hints: true });
+    const was = await stored(t);
+    await t.page.waitForFunction(() => document.querySelector('#toast').matches('.show'), null, { timeout: 6000 });
+    await t.see('#toastText', 'Hold a light, then run down the path to pay several bills');
+    const at = () => t.page.$eval('.run b', (b) => { const r = b.getBoundingClientRect(); return r.y + r.height / 2; });
+    const [first, second] = await t.page.$$eval('#list .check[aria-pressed="false"]', (els) => els.slice(0, 2).map((e) => { const r = e.getBoundingClientRect(); return r.y + r.height / 2; }));
+    await t.page.waitForFunction((y) => { const r = document.querySelector('.run b')?.getBoundingClientRect(); return r && r.y + r.height / 2 > y; }, (first + second) / 2, { polling: 'raf' });
+    t.ok(await at() <= second + 1, 'a light should run to the next one and no further');
+    // A finger takes over right away.
+    const f = await finger(t);
+    const [a, b] = await t.page.$$eval('#list .check[aria-pressed="false"]', (els) => els.slice(0, 2).map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }));
+    await f.down(a.x, a.y);
+    await f.rest(220);
+    t.ok(await t.page.$$eval('.run', (els) => els.length) === 1, 'there should be one light, under the finger');
+    await f.move(b.x, b.y);
+    await t.see('#toastText', '2 bills, $80.00');
+    await f.cancel();
+    await clean(t);
+    t.ok(await stored(t) === was, 'nothing should be paid');
+    await t.page.reload();
+    await t.page.waitForTimeout(3600);
+    t.ok(!await t.page.evaluate(() => document.querySelector('#toast').matches('.show')), 'it should come only once');
   },
 };

@@ -273,7 +273,7 @@ function placeToast() {
   el.style.setProperty('--scrolled', `${host === document.body ? 0 : host.scrollTop}px`);
 }
 
-function toast(msg, action = null) {
+function toast(msg, action = null, stay = action ? 6000 : 2600) {
   const el = $('#toast');
   placeToast();
   $('#toastText').textContent = msg;
@@ -284,7 +284,7 @@ function toast(msg, action = null) {
   el.classList.toggle('has-action', !!action);
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), action ? 6000 : 2600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), stay);
 }
 
 $('#toastAction').addEventListener('click', () => {
@@ -1367,7 +1367,7 @@ function showOwed(due, n) {
 }
 
 function renderList(s) {
-  callOffRun();
+  lightRun.callOff();
   const { sort, paidLast } = state.settings;
   const ordered = sortExpenses(s.items, sort, s.paidMap, paidLast, budgetStartDay(state));
   // Plans not counted this month always sit at the end of the list.
@@ -1648,13 +1648,13 @@ function showRun(rows) {
   // Bills from another month's budget are not in this month's total.
   const own = [...left].filter(([light]) => light.endsWith('|'));
   showOwed(round2(own.reduce((t, [, amount]) => t + amount, 0)), own.length);
-  toast(rows?.length ? `${rows.length} bill${rows.length === 1 ? '' : 's'}, ${fmt(sum)}` : 'Let go to keep them');
+  learned('run');
   // It stays for as long as the finger does.
-  clearTimeout(toastTimer);
+  toast(rows?.length ? `${rows.length} bill${rows.length === 1 ? '' : 's'}, ${fmt(sum)}` : 'Let go to keep them', null, 600000);
   if (!rows) $('#toast').classList.remove('show');
 }
 
-const callOffRun = enableRun($('#list'), {
+const lightRun = enableRun($('#list'), {
   lights: () => [...$('#list').querySelectorAll('.item[data-swipe="bill"]')].filter((li) => takes.has(lightOf(li.dataset.id, li.dataset.month))),
   show: showRun,
   take: (rows) => payBills(rows.map(({ dataset: { id, month } }) => ({ id, month: month || view }))),
@@ -4559,7 +4559,7 @@ function monthsAround(m) {
 function setOff(m, at, set = null) {
   const around = set || (walk?.land.end(), monthsAround(m));
   if (walk) {
-    Object.assign(walk, around, { at, said: null, lag: lagNow(), from: at });
+    Object.assign(walk, around, { at, said: null, lag: lagNow(), from: at, still: false });
     return;
   }
   cancelAnimationFrame(heroTween);
@@ -4586,12 +4586,14 @@ function showWalk() {
   const { a, b, t, hour } = hourAt(at);
   land.to(at);
   setHour(hour + lagNow());
-  const value = round2(between(a.value, b.value, smooth(t)));
-  const text = fmt(Math.abs(value));
-  const big = $('#remaining');
-  setBig(big, text);
-  big.style.fontSize = sizes ? `${Math.min(between(a.size, b.size, smooth(t)), sizes[bigSize(text.length)])}px` : '';
-  big.classList.toggle('is-negative', value < 0);
+  if (!walk.still) {
+    const value = round2(between(a.value, b.value, smooth(t)));
+    const text = fmt(Math.abs(value));
+    const big = $('#remaining');
+    setBig(big, text);
+    big.style.fontSize = sizes ? `${Math.min(between(a.size, b.size, smooth(t)), sizes[bigSize(text.length)])}px` : '';
+    big.classList.toggle('is-negative', value < 0);
+  }
   sayMonth(t < 0.5 ? a : b);
   // The words make way for the next ones.
   const near = Math.abs(1 - 2 * t);
@@ -4700,7 +4702,7 @@ function enableMonthPull(el) {
     cancelAnimationFrame(walk.frame);
     const near = Math.round(walk.at);
     if (near) setOff(walk.months[near + WALK_SIDE].m, walk.at - near);
-    Object.assign(walk, { speed: 0, to: 0 });
+    Object.assign(walk, { speed: 0, to: 0, still: false });
     Object.assign(pull, { on: true, from: walk.at, trail: [[performance.now(), pull.x]] });
     showWalk();
   };
@@ -4722,6 +4724,7 @@ function enableMonthPull(el) {
         Object.assign(pull, { on: true, from: 0 });
       }
       pull.x0 = ev.clientX; // the first few pixels only told where it goes
+      learned('walk');
       try { el.setPointerCapture(ev.pointerId); } catch { /* not supported */ }
     }
     if (!walk) return; // something else has drawn the page
@@ -4795,6 +4798,81 @@ window.addEventListener('resize', () => {
   ready?.land.end();
   ready = null;
 });
+
+// The land leans toward the next month and back. The number stays: no money has moved.
+function nudgeWalk() {
+  setOff(view, 0);
+  walk.still = true;
+  const t0 = performance.now();
+  const go = (now) => {
+    if (!walk) return;
+    const t = Math.min(1, Math.max(0, now - t0) / 1600);
+    if (t === 1) {
+      endWalk();
+      return;
+    }
+    walk.at = 0.11 * Math.sin(Math.PI * t) ** 2;
+    showWalk();
+    walk.frame = requestAnimationFrame(go);
+  };
+  walk.frame = requestAnimationFrame(go);
+}
+
+/* ---------- what a finger can do shows itself once ---------- */
+
+// Each of these has no button, so the first time it could be used, it moves a little by itself,
+// with one line of words. It waits until nothing has happened for a moment, and whoever has found
+// it already never sees it. With Reduce Motion, only the words come.
+const HINTS = {
+  walk: {
+    words: 'Pull the number sideways to walk to the next month',
+    fits: () => tab === 'home' && series?.mode === 'step' && $('#setup').hidden && scrollY < 40,
+    move: nudgeWalk,
+  },
+  run: {
+    words: 'Hold a light, then run down the path to pay several bills',
+    fits: () => tab === 'expenses' && expView === 'bills' && $('#list').matches('.is-path') && lightRun.inSight().length > 1,
+    move: lightRun.nudge,
+  },
+};
+const QUIET = 2500;
+let quiet = 0;
+let hinting = null;
+let pressed = false; // a finger on the screen, even one that rests, is someone doing something
+const known = () => { try { return JSON.parse(localStorage.getItem('funds:known')) || []; } catch { return null; } };
+
+function learned(name) {
+  if (hinting === name) $('#toast').classList.remove('show');
+  hinting = null;
+  const all = known();
+  if (!all || all.includes(name)) return;
+  try { localStorage.setItem('funds:known', JSON.stringify([...all, name])); } catch { /* private mode */ }
+}
+
+function offerHint() {
+  const all = known();
+  // Without a memory, it would come again at every start.
+  if (!all || pressed || document.hidden || walk || leaving.size || document.querySelector('dialog[open], #toast.show, #heroHead.is-reading, input:focus, select:focus')) return;
+  const name = Object.keys(HINTS).find((k) => !all.includes(k) && HINTS[k].fits());
+  if (!name) return;
+  learned(name);
+  if (!known()?.includes(name)) return;
+  if (!reducedMotion()) HINTS[name].move();
+  toast(HINTS[name].words, null, 5500);
+  hinting = name;
+}
+const waitForQuiet = () => {
+  clearTimeout(quiet);
+  quiet = setTimeout(offerHint, QUIET);
+};
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'keydown', 'scroll']) {
+  window.addEventListener(type, () => {
+    if (type === 'pointerdown') pressed = true;
+    if (type === 'pointerup' || type === 'pointercancel') pressed = false;
+    waitForQuiet();
+  }, { capture: true, passive: true });
+}
+waitForQuiet();
 
 $('#remaining').addEventListener('click', () => setHidden(!hidden));
 $('#prevMonth').addEventListener('click', () => goMonths(-1));
