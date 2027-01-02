@@ -5,13 +5,14 @@ export default {
   async 'logs a purchase on the keypad with cents filling in'(t) {
     await t.open(seed);
     await t.click('#addFab');
-    await t.click('#padSave');
-    await t.see('#padError', 'Enter an amount.');
+    await t.click('#padTiles [data-cat="dining"]');
+    await t.see('#padError', 'Type the amount first.');
+    await t.saved((d) => d.purchases?.length || 0, 0);
     await t.keys('2 3 4 5');
+    await t.see('#padError', '');
     await t.see('#padAmount', '$23.45');
-    await t.click('#padCats [data-cat="dining"]');
     await t.page.fill('#padNote', 'Noodle cart');
-    await t.click('#padSave');
+    await t.click('#padTiles [data-cat="dining"]');
     await t.see('#toastText', 'Logged $23.45 for Dining');
     await t.see('#spentValue', '$23.45');
     await t.see('#remaining', '$876.55');
@@ -19,15 +20,22 @@ export default {
     await t.see('#buyList', /Mar 18 Noodle cart.*Dining/);
   },
 
-  async 'on a computer, typing goes on after picking a category'(t) {
-    await t.open(seed);
+  async 'on a computer, Enter goes to the categories and logs there'(t) {
+    await t.open({ ...seed, settings: { payAsked: true, lastCat: 'gas' } });
     await t.click('#addFab');
-    await t.page.keyboard.type('12');
-    await t.click('#padCats [data-cat="gas"]');
-    await t.page.keyboard.type('50');
-    await t.see('#padSave', 'Log $12.50 for Gas');
     await t.page.keyboard.press('Enter');
+    await t.see('#padError', 'Type the amount first.');
+    await t.page.keyboard.type('12');
+    await t.page.keyboard.press('Enter');
+    // On the one used last, and typing goes on from there.
+    t.ok(await t.page.evaluate(() => document.activeElement.dataset.cat) === 'gas', 'Enter should go to Gas');
+    await t.page.keyboard.type('50');
+    await t.see('#padAmount', '$12.50');
+    await t.saved((d) => d.purchases?.length || 0, 0);
+    await t.page.keyboard.press('Enter');
+    await t.see('#padLogged span', 'Logged $12.50 for Gas');
     await t.see('#toastText', 'Logged $12.50 for Gas');
+    await t.shown('#padDialog', false);
     // Enter on a link at the bottom presses that link.
     await t.click('#addFab');
     await t.page.keyboard.type('700');
@@ -42,8 +50,9 @@ export default {
     await t.click('#addFab');
     await t.page.fill('#padDate', '2031-03-09');
     await t.keys('6 00');
-    await t.click('#padSave');
+    await t.click('#padTiles [data-cat="groceries"]');
     await t.see('#toastText', 'Logged $6.00 for Groceries on Mar 9');
+    await t.shown('#padDialog', false);
     await t.click('#addFab');
     t.ok(await t.page.inputValue('#padDate') === '2031-03-09', 'the date should be kept');
     await t.click('#padToday');

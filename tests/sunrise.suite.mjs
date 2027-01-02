@@ -68,7 +68,7 @@ export default {
     t.ok(!/NaN|undefined/.test(await t.page.innerHTML('#chart')), 'every number in the drawing should be real');
     await t.click('#addFab');
     await t.keys('2 00 00');
-    await t.click('#padSave');
+    await t.click('#padTiles [data-cat="groceries"]');
     await t.see('#remaining', '$446.00');
     const [a2, , , d2] = await heights();
     t.ok(Math.abs(a2 - a) < 0.2 && Math.abs((d2 - a2) / (d - a) - 970 / 770) < 0.002, 'the end of the ridge should sink by 200 dollars, and earlier days should stay');
@@ -212,13 +212,14 @@ export default {
     await t.click('#addFab');
     await t.see('#padTitle', 'Log a purchase');
     await t.see('#padHint', '$38 a day is yours to spend');
-    await t.see('#padSave', 'Log purchase');
+    await t.shown('#padSave', false);
     await t.keys('2 3 4 5');
     // 646 less 23.45, over 17 days.
     await t.see('#padHint', 'Leaves $36 a day until payday');
-    await t.see('#padSave', 'Log $23.45 for Groceries');
-    await t.click('#padCats [data-cat="dining"]');
-    await t.see('#padSave', 'Log $23.45 for Dining');
+    // So does each category, and it logs nothing yet.
+    const tile = (cat) => t.page.getAttribute(`#padTiles [data-cat="${cat}"]`, 'aria-label');
+    t.ok(/^Log for Dining, \$\d+ so far$/.test(await tile('dining')), `a tile should say what it does, got ${await tile('dining')}`);
+    t.ok(await t.page.evaluate(() => JSON.parse(localStorage.getItem('funds:v1')).purchases.length) === seed().purchases.length, 'typing should save nothing');
     // A purchase in another budget month takes nothing from this one.
     await t.page.fill('#padDate', '2031-03-02');
     await t.see('#padHint', '');

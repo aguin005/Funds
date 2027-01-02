@@ -2103,8 +2103,184 @@ function updatePad() {
     $('#padSave').textContent = 'Save paycheck';
   } else {
     $('#padHint').textContent = leavesText(pad.value());
-    $('#padSave').textContent = padMode.id ? 'Save' : buf ? `Log ${realFmt(pad.value())} for ${catName(padCat)}` : 'Log purchase';
+    $('#padSave').textContent = 'Save';
+    if (!padMode.id) paintTiles();
   }
+}
+
+/* A new purchase: the categories stand under the keys, and a tap on one logs it. Every tap is
+   saved right away. The sheet stays a moment for the next purchase, and once it is gone, the page
+   takes them all in at once, with one Undo. */
+
+const PAD_STAY = 1700;
+let justLogged = []; // the purchases since the sheet opened
+let padGoes = 0; // the timer that closes it
+let loggedAt = 0;
+const padStays = () => clearTimeout(padGoes);
+const padLeaves = () => {
+  padStays();
+  padGoes = setTimeout(() => closeDialog(padDialog), PAD_STAY);
+};
+const isNewBuy = () => padMode.kind === 'buy' && !padMode.id;
+const tileOf = (cat) => [...$('#padTiles').children].find((b) => b.dataset.cat === cat);
+
+function loggedText(p) {
+  const month = periodOf(state, p.date);
+  const elsewhere = month !== view ? ` in ${monthLabel(month)}` : p.date !== todayISO() ? ` on ${shortDate(p.date)}` : '';
+  return `Logged ${fmt(p.amount)} for ${catName(p.cat)}${elsewhere}`;
+}
+
+// What each category has left, counting the amount that is being typed.
+function paintTiles() {
+  const box = $('#padTiles');
+  const amount = pad.value();
+  const date = $('#padDate').value;
+  const cats = categorySummary(state, /^\d{4}-\d{2}-\d{2}$/.test(date) ? periodOf(state, date) : view);
+  if ([...box.children].map((b) => b.dataset.cat + b.firstElementChild.textContent).join() !== cats.map((c) => c.id + c.name).join()) {
+    box.innerHTML = cats.map((c) => `<button class="tile" type="button" data-cat="${esc(c.id)}"><b>${esc(c.name)}</b><small></small><i></i><span class="tile-lit"></span></button>`).join('');
+    box.classList.toggle('is-nine', cats.length > 6 && cats.length < 10);
+    box.classList.toggle('is-many', cats.length > 9);
+  }
+  const short = (n) => (n > 0 && n < 10 ? fmt(n) : fmtWhole(Math.floor(n)));
+  cats.forEach((c, k) => {
+    const tile = box.children[k];
+    const sum = round2(c.spent + amount);
+    const left = round2(c.limit - sum);
+    const over = c.limit > 0 && left < 0;
+    const text = c.limit > 0 ? `${short(Math.abs(left))} ${over ? 'over' : 'left'}` : `${short(sum)} so far`;
+    const [, small, bar] = tile.children;
+    small.textContent = text;
+    bar.hidden = !(c.limit > 0);
+    tile.classList.toggle('is-over', over);
+    tile.style.setProperty('--spent', Math.min(1, c.spent / (c.limit || 1)).toFixed(3));
+    tile.style.setProperty('--would', Math.min(1, sum / (c.limit || 1)).toFixed(3));
+    tile.setAttribute('aria-label', `Log for ${c.name}, ${text}`);
+  });
+  box.classList.toggle('has-amount', amount > 0);
+  if (amount > 0) {
+    padStays();
+    sayLogged('');
+  }
+}
+
+// In place of the hint.
+function sayLogged(text) {
+  $('#padLogged').hidden = !text;
+  $('#padLogged span').textContent = text;
+  $('#padHint').hidden = !!text;
+}
+
+// The amount goes to its category, in a curve, or comes back from there.
+function flyAmount(tile, back = false) {
+  if (reducedMotion() || !tile) return;
+  const big = $('#padAmount');
+  const home = padDialog.getBoundingClientRect();
+  const from = big.getBoundingClientRect();
+  const to = tile.children[1].getBoundingClientRect();
+  const across = document.createElement('div');
+  across.className = 'flying';
+  across.setAttribute('aria-hidden', 'true');
+  const down = big.cloneNode(true);
+  down.removeAttribute('id');
+  down.removeAttribute('aria-live');
+  across.append(down);
+  padDialog.append(across);
+  const at = (box) => [box.left - home.left, box.top - home.top + padDialog.scrollTop];
+  const [[x0, y0], [x1, y1]] = [at(from), at(to)];
+  const time = { duration: back ? 340 : 430, direction: back ? 'reverse' : 'normal', fill: 'both' };
+  across.animate([{ transform: `translateX(${x0}px)` }, { transform: `translateX(${x1}px)` }], { ...time, easing: 'cubic-bezier(0.3, 0, 0.3, 1)' });
+  down.animate([{ transform: `translateY(${y0}px)` }, { transform: `translateY(${y1 - 4}px) scale(0.24)` }], { ...time, easing: 'cubic-bezier(0.55, 0.05, 0.6, 1)' });
+  down.animate([{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], time).onfinish = () => across.remove();
+  if (back) {
+    big.animate([{ opacity: 0 }, { opacity: 0, offset: 0.85 }, { opacity: 1 }], time.duration);
+  } else {
+    big.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 520, easing: 'ease-out' });
+    tile.lastElementChild.animate([{ opacity: 0 }, { opacity: 0.55, offset: 0.25 }, { opacity: 0 }], { duration: 900, delay: 330, easing: 'ease-out' });
+  }
+}
+
+function logPurchase(cat) {
+  const amount = pad.value();
+  const date = $('#padDate').value;
+  if (!(amount > 0)) {
+    // The second tap of a double tap.
+    if (performance.now() - loggedAt < 600) {
+      padLeaves();
+      return;
+    }
+    sayLogged('');
+    $('#padError').textContent = 'Type the amount first.';
+    return;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    $('#padError').textContent = 'Pick the date of the purchase.';
+    return;
+  }
+  const p = { id: uid(), amount, cat, note: $('#padNote').value.trim().slice(0, 40), date, at: Date.now() };
+  flyAmount(tileOf(cat));
+  justLogged.push({ ...p, lastCat: state.settings.lastCat });
+  rememberBuyDate(date);
+  state.settings.lastCat = cat;
+  state.purchases.push(p);
+  save();
+  loggedAt = performance.now();
+  $('#padNote').value = '';
+  pad.set(0, { replace: true, places: moneyPlaces() });
+  sayLogged(loggedText(p));
+  padLeaves();
+}
+
+// Undo in the sheet gives the last amount back, ready for the right category.
+$('#padUndo').addEventListener('click', () => {
+  const p = justLogged.pop();
+  if (!p) return;
+  padStays();
+  state.purchases = state.purchases.filter((x) => x.id !== p.id);
+  state.settings.lastCat = p.lastCat;
+  save();
+  $('#padNote').value = p.note;
+  $('#padDate').value = p.date;
+  syncBuyDate();
+  pad.set(p.amount, { replace: true, places: moneyPlaces() });
+  flyAmount(tileOf(p.cat), true);
+});
+
+padDialog.addEventListener('close', () => {
+  padStays();
+  for (const el of padDialog.querySelectorAll('.flying')) el.remove();
+  const ids = new Set(justLogged.map((p) => p.id));
+  const first = justLogged[0];
+  justLogged = [];
+  const buys = state.purchases.filter((p) => ids.has(p.id));
+  if (!buys.length) return;
+  const { lastCat } = state.settings;
+  state.purchases = state.purchases.filter((p) => !ids.has(p.id));
+  state.settings.lastCat = first.lastCat;
+  const text = buys.length === 1 ? loggedText(buys[0]) : `Logged ${buys.length} purchases, ${fmt(round2(buys.reduce((s, p) => s + p.amount, 0)))}`;
+  withUndo(text, () => {
+    state.purchases.push(...buys);
+    state.settings.lastCat = lastCat;
+  });
+});
+
+$('#padTiles').addEventListener('click', (ev) => {
+  const tile = ev.target.closest('.tile');
+  if (tile) logPurchase(tile.dataset.cat);
+});
+// Whoever goes on in the sheet is not done yet.
+padDialog.addEventListener('pointerdown', padStays);
+padDialog.addEventListener('focusin', (ev) => { if (ev.target.matches('input')) padStays(); });
+
+// Enter goes on to the categories, on the one used last. Another Enter logs it there.
+function toTiles() {
+  if (!(pad.value() > 0)) {
+    sayLogged('');
+    $('#padError').textContent = 'Type the amount first.';
+  }
+  const tile = tileOf(state.settings.lastCat) || $('#padTiles').firstElementChild;
+  // A phone has a finger for that, and only puts its keyboard away.
+  if (matchMedia('(pointer: coarse)').matches) document.activeElement?.blur();
+  else if (pad.value() > 0) tile.focus();
 }
 
 function openPad(kind, opts = {}) {
@@ -2118,7 +2294,13 @@ function openPad(kind, opts = {}) {
   $('#padStmt').hidden = !isStatement;
   $('#padNote').hidden = isPay || isHours || isStatement;
   $('#padSign').hidden = isBuy || isPay || isHours || isStatement;
-  $('#padCats').hidden = !isBuy;
+  // A new purchase is logged with a tap on its category. Any other sheet has a button to save it.
+  const isNew = isNewBuy();
+  padDialog.classList.toggle('is-new', isNew);
+  $('#padCats').hidden = !isBuy || isNew;
+  $('#padSave').hidden = isNew;
+  $('#padTiles').hidden = !isNew;
+  sayLogged('');
   $('#padDate').hidden = !isBuy && !isHours;
   $('#padHint').hidden = !isBuy && !isHours && !isStatement;
   $('#padToBill').hidden = !isBuy || !!opts.id;
@@ -2151,6 +2333,8 @@ function openPad(kind, opts = {}) {
   updatePad();
   syncBuyDate();
   openDialog(padDialog);
+  // With more categories than fit, the one used last is in sight.
+  if (isNew) tileOf(state.settings.lastCat)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 
 $('#padCats').addEventListener('click', (ev) => {
@@ -2194,15 +2378,17 @@ padDialog.addEventListener('keydown', (ev) => {
   if (ev.target.matches('input, textarea, select')) {
     if (ev.key === 'Enter' && ['padNote', 'stmtApr'].includes(ev.target.id)) {
       ev.preventDefault();
-      $('#padSave').click();
+      if (isNewBuy()) toTiles();
+      else $('#padSave').click();
     }
     return;
   }
-  // On one of the links at the bottom, Enter presses that link.
-  if (ev.key === 'Enter' && ev.target.closest('.pad-links')) return;
+  // On a category or one of the links, Enter presses it.
+  if (ev.key === 'Enter' && ev.target.closest('.pad-links, .tile, .pad-logged')) return;
   if (/^\d$/.test(ev.key)) pad.press(ev.key);
   else if (ev.key === '.' || ev.key === ',') pad.press('.');
   else if (ev.key === 'Backspace') pad.press('back');
+  else if (ev.key === 'Enter' && isNewBuy()) toTiles();
   else if (ev.key === 'Enter') $('#padSave').click();
   else return;
   ev.preventDefault();
@@ -2258,16 +2444,9 @@ $('#padSave').addEventListener('click', () => {
   }
   const editing = padMode.id;
   closeDialog(padDialog);
-  if (!editing) rememberBuyDate(date);
-  const elsewhere = periodOf(state, date) !== view ? ` in ${monthLabel(periodOf(state, date))}`
-    : date !== todayISO() ? ` on ${shortDate(date)}` : '';
-  withUndo(editing ? 'Purchase saved' : `Logged ${fmt(amount)} for ${catName(padCat)}${elsewhere}`, () => {
+  withUndo('Purchase saved', () => {
     state.settings.lastCat = padCat;
-    if (editing) {
-      state.purchases = state.purchases.map((p) => (p.id === editing ? { ...p, amount, cat: padCat, note, date } : p));
-    } else {
-      state.purchases.push({ id: uid(), amount, cat: padCat, note, date, at: Date.now() });
-    }
+    state.purchases = state.purchases.map((p) => (p.id === editing ? { ...p, amount, cat: padCat, note, date } : p));
   });
 });
 

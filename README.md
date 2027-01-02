@@ -74,8 +74,8 @@ Tap a credit card and add its **statement**: type the statement balance and how 
 
 The interest is an estimate: one month on the part you did not pay. New purchases usually start to collect interest too until you pay a statement in full.
 
-### Log a purchase in two taps
-A big keypad and one-tap categories make logging lunch or gas fast. The cents fill in on their own, so typing 1850 is $18.50, and as you type, Funds shows what the purchase leaves, like "Leaves $35 a day until payday". Catching up on another day? Funds keeps the date you picked for the rest of the day, with **Use today** to go back. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over. A category past its limit says by how much, like "$30.00 over".
+### Type it, tap where it goes
+Your categories stand right under a big keypad, each with what it has left. Type the amount, tap the category, and the purchase is logged. The sheet waits a moment for the next one, with Undo if it went to the wrong place. The cents fill in on their own, so typing 1850 is $18.50, and as you type, Funds shows what the purchase leaves, like "Leaves $35 a day until payday". Catching up on another day? Funds keeps the date you picked for the rest of the day, with **Use today** to go back. Set monthly limits for groceries, dining and more, and Funds tells you when you are on pace to go over. A category past its limit says by how much, like "$30.00 over".
 
 ### Roll leftover money forward
 When a month ends, Funds asks what to do with what is left: carry it into the new month, add it to a savings goal, or leave it where it is. Went over budget? Carry the difference forward so the new month covers it. Turn on **Carry over** in Settings and it happens on its own every month.
