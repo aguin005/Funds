@@ -186,7 +186,10 @@ function scrub(container, { n, marker, indexAt, show, hide }) {
     if (ev.pointerType === 'mouse') { at(ev); return; }
     if (!finger || !ev.isPrimary) return;
     const across = Math.abs(ev.clientX - finger.x);
-    if (finger.reads || (across > 6 && across > Math.abs(ev.clientY - finger.y))) read(ev);
+    const along = Math.abs(ev.clientY - finger.y);
+    if (finger.reads || (across > 6 && across > along)) read(ev);
+    // On its way up or down it no longer rests, even if the browser is slow to start scrolling.
+    else if (along > 6) clearTimeout(finger.rest);
   };
   container.ontouchmove = (ev) => { if (finger?.reads && ev.cancelable) ev.preventDefault(); };
   container.onpointerleave = lift;
